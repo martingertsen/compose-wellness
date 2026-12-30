@@ -30,13 +30,19 @@ builder.Services.AddOptions<ComposeWellnessOptions>()
     .Validate(o => o.MaxLogLines > 0, "ComposeWellness:MaxLogLines must be greater than zero.")
     .Validate(o => o.RetainedLogFiles >= 0, "ComposeWellness:RetainedLogFiles must not be negative.")
     .Validate(o => ComposeWellnessOptions.IsValidRepository(o.UpdateRepository), "ComposeWellness:UpdateRepository must be empty or \"owner/repo\".")
+    .Validate(o => o.CleanupAgeDays is >= 1 and <= 3650, "CleanupAgeDays must be 1–3650.")
+    .Validate(o => Path.IsPathFullyQualified(o.DiskPath), "DiskPath must be absolute.")
+    .Validate(o => o.DiskWarningPercent > 0 && o.DiskWarningPercent < o.DiskCriticalPercent &&
+        o.DiskCriticalPercent <= 100, "Disk thresholds must satisfy 0 < warning < critical <= 100.")
     .ValidateOnStart();
+
+builder.Services.AddSingleton<DiskMaintenance>();
 
 builder.Services.AddSingleton<IRootDirectoryProvider, RootDirectoryProvider>();
 builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
 builder.Services.AddSingleton<IStackDiscoveryService, StackDiscoveryService>();
 builder.Services.AddSingleton<IStackUpdateService, StackUpdateService>();
-builder.Services.AddSingleton<UpdateLogArchive>();
+builder.Services.AddSingleton<IUpdateLogArchive, UpdateLogArchive>();
 builder.Services.AddSingleton<UpdateCoordinator>();
 
 builder.Services.AddSingleton(applicationVersion);
@@ -87,6 +93,7 @@ var api = app.MapGroup("/api");
 static bool HasRequestHeader(HttpRequest request) => request.Headers["X-Requested-With"] == "ComposeWellness";
 static IResult MissingHeader() => Results.Json(new { error = "Missing X-Requested-With: ComposeWellness header." }, statusCode: StatusCodes.Status403Forbidden);
 
+api.MapGet("/disk", (DiskMaintenance disk) => disk.Read());
 api.MapGet("/status", () => coordinator.GetStatus());
 
 // Without a query string every stack folder is updated. With ?stack=<name> only that folder is,

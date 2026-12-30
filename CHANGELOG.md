@@ -2,6 +2,14 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.2.0 - 2026-12-30
+
+- Show host disk usage on the dashboard and check available space before updates.
+  Warn at 80% and flag critical usage at 90% by default.
+- Add optional host-wide cleanup of dangling Docker images and build cache after
+  successful runs. Set ComposeWellness__AutoCleanup=true to enable the seven-day filter.
+- Keep live logs and updates running when writing or closing a disk log fails.
+
 ## 1.1.9 - 2026-10-19
 
 - Fix: the age of the last release check is measured on the monotonic clock. A wall clock that

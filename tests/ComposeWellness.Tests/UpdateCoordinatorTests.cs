@@ -10,9 +10,10 @@ public sealed class UpdateCoordinatorTests
 {
     private static DiscoveredStack Compose(string name) => new(name, $"/docker/{name}", StackKind.Compose, "compose.yml");
 
-    private static UpdateCoordinator CreateCoordinator(IStackDiscoveryService discovery, IStackUpdateService updateService, int maxLogLines = 5000) =>
-        new(discovery, updateService, new UpdateLogArchive(Options.Create(new ComposeWellnessOptions()), NullLogger<UpdateLogArchive>.Instance),
-            Options.Create(new ComposeWellnessOptions { RootDirectory = "/docker", MaxLogLines = maxLogLines }), NullLogger<UpdateCoordinator>.Instance);
+    private static UpdateCoordinator CreateCoordinator(IStackDiscoveryService discovery, IStackUpdateService updateService, int maxLogLines = 5000, DiskMaintenance? disk = null, IUpdateLogArchive? archive = null) =>
+        new(discovery, updateService, archive ?? new UpdateLogArchive(Options.Create(new ComposeWellnessOptions()), NullLogger<UpdateLogArchive>.Instance),
+            Options.Create(new ComposeWellnessOptions { RootDirectory = "/docker", MaxLogLines = maxLogLines }), NullLogger<UpdateCoordinator>.Instance,
+            disk ?? new DiskMaintenance(Options.Create(new ComposeWellnessOptions()), new Fakes.FakeProcessRunner()));
 
     private static async Task RunToCompletion(UpdateCoordinator coordinator)
     {
@@ -230,6 +231,71 @@ public sealed class UpdateCoordinatorTests
 
         var expected = coordinator.GetLog(0).Select(e => e.Sequence).ToList();
         Assert.Equal(expected, received);
+    }
+
+    [Theory]
+    [InlineData(true, StackOutcome.Success, 2)]
+    [InlineData(false, StackOutcome.Success, 0)]
+    [InlineData(true, StackOutcome.Failed, 0)]
+    [InlineData(true, StackOutcome.Skipped, 0)]
+    public async Task Cleanup_only_runs_once_after_success(bool enabled, StackOutcome outcome, int expected)
+    {
+        var runner = new Fakes.FakeProcessRunner()
+            .On("image prune", 0, "", "Total reclaimed space: 123MB")
+            .On("builder prune", 1);
+        var disk = new DiskMaintenance(Options.Create(new ComposeWellnessOptions { AutoCleanup = enabled }), runner);
+        var service = new ScriptedUpdateService { Outcomes = { ["a"] = outcome, ["b"] = outcome } };
+        var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a"), Compose("b")), service, disk: disk);
+        await RunToCompletion(coordinator);
+        Assert.Equal(expected, runner.Requests.Count);
+        if (expected == 0) return;
+        Assert.Equal("docker image prune -f --filter until=168h", runner.Requests[0].DisplayCommand);
+        Assert.Equal("docker builder prune -f --filter until=168h", runner.Requests[1].DisplayCommand);
+        Assert.Contains(coordinator.GetLog(0), e => e.Text.Contains("123MB"));
+        Assert.Contains(coordinator.GetLog(0), e => e.Text.Contains("cleanup exited"));
+        Assert.Equal(UpdateState.Finished, coordinator.GetStatus().State);
+    }
+
+    [Theory]
+    [InlineData(21, "normal")]
+    [InlineData(20, "warning")]
+    [InlineData(10, "critical")]
+    [InlineData(0, "critical")]
+    public void Disk_check_excludes_reserved_space(int available, string level)
+    {
+        var disk = new DiskMaintenance(Options.Create(new ComposeWellnessOptions()), new Fakes.FakeProcessRunner());
+        var status = disk.Measure(105, available + 5, available);
+        Assert.Equal(level, status.Level);
+        Assert.Equal(100 - available, status.UsedPercent);
+        var log = new Fakes.RecordingUpdateLog();
+        if (available == 0)
+            Assert.Throws<IOException>(() => DiskMaintenance.Check(status, log));
+        else
+            DiskMaintenance.Check(status, log);
+    }
+
+    [Fact]
+    public async Task Disk_full_on_write_and_dispose_does_not_interrupt_live_logging()
+    {
+        var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a")), new ScriptedUpdateService(),
+            archive: new FullArchive());
+        await RunToCompletion(coordinator);
+        Assert.Equal(UpdateState.Finished, coordinator.GetStatus().State);
+        var entries = coordinator.GetLog(0);
+        Assert.Contains(entries, e => e.Text.Contains("disk logging disabled"));
+        Assert.Contains(entries, e => e.Text.Contains("Update complete"));
+    }
+
+    private sealed class FullArchive : IUpdateLogArchive
+    {
+        public TextWriter Open(DateTimeOffset startedAt) => new FullWriter();
+        public void Prune() { }
+    }
+
+    private sealed class FullWriter : StringWriter
+    {
+        public override void WriteLine(string? value) => throw new IOException("No space left on device");
+        protected override void Dispose(bool disposing) => throw new IOException("Flush failed");
     }
 
     private sealed class FixedDiscovery(params DiscoveredStack[] stacks) : IStackDiscoveryService

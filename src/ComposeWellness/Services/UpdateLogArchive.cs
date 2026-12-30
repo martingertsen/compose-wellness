@@ -3,11 +3,17 @@ using Microsoft.Extensions.Options;
 
 namespace ComposeWellness.Services;
 
+public interface IUpdateLogArchive
+{
+    TextWriter? Open(DateTimeOffset startedAt);
+    void Prune();
+}
+
 /// <summary>
 /// Writes the complete log of each update to disk when a log directory is configured and
 /// deletes the oldest files so the directory does not grow forever.
 /// </summary>
-public sealed class UpdateLogArchive(IOptions<ComposeWellnessOptions> options, ILogger<UpdateLogArchive> logger)
+public sealed class UpdateLogArchive(IOptions<ComposeWellnessOptions> options, ILogger<UpdateLogArchive> logger) : IUpdateLogArchive
 {
     private const string FilePrefix = "update-";
     private const string FileExtension = ".log";

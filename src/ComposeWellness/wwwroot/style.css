@@ -407,6 +407,22 @@ main {
   gap: 1.25rem;
 }
 
+.disk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+  --level: var(--success);
+}
+.disk[data-level="warning"] { --level: var(--skipped); }
+.disk[data-level="critical"] { --level: var(--failed); }
+.disk[data-level="unknown"] { --level: var(--muted); }
+.disk strong { color: var(--level); }
+.disk progress { accent-color: var(--level); width: 9rem; }
+#cleanup-state { margin-left: auto; color: var(--muted); }
+
 .controls {
   display: flex;
   flex-wrap: wrap;

@@ -67,6 +67,13 @@
       <span id="message" class="message" role="status"></span>
     </section>
 
+    <div class="disk" id="disk" role="status">
+      <strong id="disk-label">Host disk</strong>
+      <progress id="disk-meter" max="100" aria-label="Host disk usage"></progress>
+      <span id="disk-detail">Checking space…</span>
+      <span id="cleanup-state"></span>
+    </div>
+
     <section class="panel">
       <div class="panel-header">
         <h2>Detected stack folders</h2>

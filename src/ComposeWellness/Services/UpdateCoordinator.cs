@@ -26,9 +26,10 @@ public sealed class Subscription(StatusSnapshot status, IReadOnlyList<LogEntry> 
 public sealed class UpdateCoordinator(
     IStackDiscoveryService discovery,
     IStackUpdateService stackUpdateService,
-    UpdateLogArchive archive,
+    IUpdateLogArchive archive,
     IOptions<ComposeWellnessOptions> options,
-    ILogger<UpdateCoordinator> logger)
+    ILogger<UpdateCoordinator> logger,
+    DiskMaintenance maintenance)
 {
     // One lock guards all mutable state below. Log lines arrive from process output threads
     // while HTTP requests read status, so every access goes through it.
@@ -72,6 +73,9 @@ public sealed class UpdateCoordinator(
             _log.Clear();
             _cancellation = new CancellationTokenSource();
             _archiveWriter = archive.Open(session.StartedAt);
+
+            if (_archiveWriter is null && !string.IsNullOrWhiteSpace(options.Value.LogDirectory))
+                Append(LogSource.App, "Warning: cannot open disk log. Live logging continues.");
 
             var token = _cancellation.Token;
             // Task.Run detaches the update from any HTTP request, so closing the browser cannot stop it.
@@ -146,6 +150,7 @@ public sealed class UpdateCoordinator(
             log.App(onlyStack is null ? "Starting Docker update" : $"Starting Docker update of {onlyStack} only");
             log.App($"Root directory: {discovery.RootDirectory}");
 
+            DiskMaintenance.Check(maintenance.Read(), log);
             IReadOnlyList<DiscoveredStack> stacks = discovery.DiscoverStacks();
             if (onlyStack is null)
             {
@@ -179,6 +184,9 @@ public sealed class UpdateCoordinator(
                     ? $"{stack.Name}: {Describe(result.Outcome)}"
                     : $"{stack.Name}: {Describe(result.Outcome)} - {result.Message}");
             }
+
+            if (!anyFailed && session.Results.Any(r => r.Outcome == StackOutcome.Success))
+                await maintenance.CleanupAsync(log, cancellationToken);
 
             Finish(session, anyFailed ? UpdateState.Failed : UpdateState.Finished, log);
         }
@@ -231,8 +239,7 @@ public sealed class UpdateCoordinator(
             session.FinishedAt = DateTimeOffset.Now;
             session.State = finalState;
             session.CurrentStack = null;
-            _archiveWriter?.Dispose();
-            _archiveWriter = null;
+            CloseArchive();
             _cancellation?.Dispose();
             _cancellation = null;
             Broadcast(SnapshotLocked());
@@ -270,8 +277,8 @@ public sealed class UpdateCoordinator(
                 _log.Dequeue();
             }
 
-            WriteToArchive(entry);
             Broadcast(entry);
+            WriteToArchive(entry);
         }
     }
 
@@ -287,11 +294,26 @@ public sealed class UpdateCoordinator(
             var tag = entry.Source == LogSource.App ? "app" : "out";
             _archiveWriter.WriteLine($"{entry.Timestamp:yyyy-MM-dd HH:mm:ss} [{tag}] {entry.Text}");
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Writing to the update log file failed. Disk logging is disabled for this update.");
-            _archiveWriter.Dispose();
-            _archiveWriter = null;
+            CloseArchive();
+            Append(LogSource.App, $"Warning: disk logging disabled. Live logging continues. {ex.Message}");
+        }
+    }
+
+    private void CloseArchive()
+    {
+        var writer = _archiveWriter;
+        _archiveWriter = null;
+        try
+        {
+            writer?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            logger.LogWarning(ex, "Could not flush the update log.");
+            Append(LogSource.App, $"Warning: disk log may be incomplete. {ex.Message}");
         }
     }
 

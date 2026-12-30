@@ -70,8 +70,29 @@ docker compose --ansi never up -d           # plus --remove-orphans when RemoveO
   example a service you removed from the file. Enable it if you want those cleaned up
   automatically; leave it off if you prefer nothing to be deleted without you asking.
 
-Images are **never pruned**. Old images stay available for troubleshooting and rollback; clean them
-up yourself with `docker image prune` when you want to.
+### Host disk and optional cleanup
+
+The dashboard checks the host filesystem every minute and after updates. The same check
+runs before an update. Warning (80%) and critical (90%) levels are advisory. Zero available
+bytes stops the run before pulling. An unavailable reading produces a warning. Set DiskPath
+to the local Docker data directory if it is on another filesystem. If disk logging fails,
+the live log continues and reports the failure.
+
+Cleanup is **off by default**. To enable it, run `sudo systemctl edit compose-wellness` and add:
+
+```ini
+[Service]
+Environment="ComposeWellness__AutoCleanup=true"
+```
+
+Restart with `sudo systemctl restart compose-wellness` when idle. After a successful run
+(including a single stack), cleanup runs once across the **entire Docker daemon**.
+Failed, cancelled and entirely skipped runs do not trigger cleanup. The default commands are
+`docker image prune -f --filter until=168h` and `docker builder prune -f --filter until=168h`.
+They target dangling images and eligible build cache. No volumes are pruned. Image age
+is measured from creation, so a newly replaced old image can be removed immediately.
+Tag images you need for rollback. Docker's reclaimed-space totals appear in the update log.
+Cleanup errors are warnings and do not change stack results.
 
 ### Custom `update.sh`
 
@@ -341,6 +362,16 @@ After changing the drop-in file run `sudo systemctl daemon-reload && sudo system
 
 Service output goes to the journal: `journalctl -u compose-wellness -f`.
 
+| Option (prefix with `ComposeWellness__` for environment variables) | Default | Purpose |
+| --- | --- | --- |
+| AutoCleanup | false | Enable post-update cleanup |
+| PruneImages | true | Include dangling images |
+| PruneBuildCache | true | Include build cache |
+| CleanupAgeDays | 7 | Docker age filter in days (1–3650) |
+| DiskPath | / on Linux | Absolute path on the filesystem to monitor |
+| DiskWarningPercent | 80 | Warning threshold |
+| DiskCriticalPercent | 90 | Critical threshold, above warning and at most 100 |
+
 ## Security
 
 Read this section before exposing the service beyond localhost.
@@ -372,6 +403,7 @@ what runs during that update. Access to the Docker socket is equivalent to root 
 
 | Method | Path                        | Description |
 |--------|-----------------------------|-------------|
+| `GET`  | `/api/disk`                 | Host disk usage, level and cleanup state. |
 | `GET`  | `/api/status`               | Current state, results so far and summary when finished. |
 | `GET`  | `/api/stacks`               | Directories the next update would process (those with an `update.sh` or a Compose file), without asking Docker. |
 | `GET`  | `/api/settings`             | Current and configured root directory, whether it can be changed, the application version, and the latest release (`latestVersion`, `releaseUrl`, `updateAvailable`, `canSelfUpdate`, `updateRepository`, `checking`, and `updateCheckError` with the reason the last release check failed). |

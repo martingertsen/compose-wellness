@@ -56,6 +56,14 @@ public sealed partial class ComposeWellnessOptions
     /// </summary>
     public int RetainedLogFiles { get; set; } = 20;
 
+    public bool AutoCleanup { get; set; }
+    public bool PruneImages { get; set; } = true;
+    public bool PruneBuildCache { get; set; } = true;
+    public int CleanupAgeDays { get; set; } = 7;
+    public int DiskWarningPercent { get; set; } = 80;
+    public int DiskCriticalPercent { get; set; } = 90;
+    public string DiskPath { get; set; } = Path.GetPathRoot(AppContext.BaseDirectory)!;
+
     /// <summary>
     /// GitHub repository ("owner/repo") whose releases are checked for a newer version and used by
     /// the self-update. Empty disables the check entirely, for example on hosts without internet

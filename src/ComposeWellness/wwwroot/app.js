@@ -139,6 +139,31 @@
   elements.rootForm.addEventListener("submit", saveRootDirectory);
   loadSettings();
 
+  let diskRequest = 0;
+  async function refreshDisk() {
+    const request = ++diskRequest;
+    let disk;
+    try {
+      const response = await fetch("/api/disk", { cache: "no-store" });
+      if (response.ok) disk = await response.json();
+    } catch { /* Show an unavailable reading instead of stale usage. */ }
+    if (request !== diskRequest) return;
+    const level = disk?.level || "unknown";
+    document.getElementById("disk").dataset.level = level;
+    document.getElementById("disk-label").textContent =
+      "Host disk" + (disk ? " " + disk.path : "") +
+      (level === "warning" || level === "critical" ? " · " + level : "");
+    const meter = document.getElementById("disk-meter");
+    meter.hidden = level === "unknown";
+    meter.value = disk?.usedPercent ?? 0;
+    document.getElementById("disk-detail").textContent = meter.hidden ? "Usage unavailable" :
+      disk.usedPercent + "% used · " + (disk.freeBytes / 1073741824).toFixed(1) + " GiB free";
+    document.getElementById("cleanup-state").textContent = disk ?
+      "Automatic cleanup " + (disk.cleanupEnabled ? "on" : "off") : "";
+  }
+  refreshDisk();
+  setInterval(refreshDisk, 60000);
+
   // Self-update: the server only writes a trigger file; a root-owned systemd unit does the rest
   // and restarts the service, so this page waits for the version to change and then reloads.
   // "Ignore this version" is remembered per browser. A newer release has a different version
@@ -521,6 +546,7 @@
 
     if (status.summary) {
       renderSummary(status);
+      refreshDisk();
     }
   }
 
