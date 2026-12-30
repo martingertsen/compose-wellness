@@ -421,7 +421,28 @@ main {
 .disk[data-level="unknown"] { --level: var(--muted); }
 .disk strong { color: var(--level); }
 .disk progress { accent-color: var(--level); width: 9rem; }
-#cleanup-state { margin-left: auto; color: var(--muted); }
+#cleanup-state { margin-left: auto; display: flex; align-items: center; gap: .55rem; }
+#auto-cleanup {
+  appearance: none;
+  cursor: pointer;
+  margin: 0;
+  padding: 3px;
+  width: 2.4rem;
+  border-radius: 2rem;
+  background: var(--muted);
+}
+#auto-cleanup::before {
+  content: "";
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  background: white;
+  border-radius: 50%;
+}
+#auto-cleanup:checked { background: var(--success); }
+#auto-cleanup:checked::before { margin-left: auto; }
+#auto-cleanup:disabled { opacity: .6; cursor: default; }
+@media (forced-colors: active) { #auto-cleanup { appearance: auto; } }
 
 .controls {
   display: flex;

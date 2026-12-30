@@ -2,6 +2,11 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.2.1 - 2026-12-30
+
+- Turn automatic Docker cleanup on or off from the dashboard. The choice takes effect
+  without restarting the service and survives upgrades. Enabling requires confirmation.
+
 ## 1.2.0 - 2026-12-30
 
 - Show host disk usage on the dashboard and check available space before updates.

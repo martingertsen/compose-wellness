@@ -37,6 +37,39 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Cleanup_switch_requires_header_and_persists_both_choices_across_restarts()
+    {
+        const string url = "/api/settings/auto-cleanup";
+        using var client = _factory.CreateClient();
+        Assert.False((await client.GetFromJsonAsync<DiskStatus>("/api/disk"))!.CleanupEnabled);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(url, new { enabled = true })).StatusCode);
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(url, new { })).StatusCode);
+
+        foreach (var enabled in new[] { true, false })
+        {
+            (await client.PutAsJsonAsync(url, new { enabled })).EnsureSuccessStatusCode();
+            Assert.Equal(enabled, (await client.GetFromJsonAsync<DiskStatus>("/api/disk"))!.CleanupEnabled);
+            using var restarted = _factory.WithWebHostBuilder(builder =>
+                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["ComposeWellness:AutoCleanup"] = (!enabled).ToString() })));
+            using var fresh = restarted.CreateClient();
+            Assert.Equal(enabled, (await fresh.GetFromJsonAsync<DiskStatus>("/api/disk"))!.CleanupEnabled);
+        }
+    }
+
+    [Fact]
+    public async Task Failed_cleanup_save_preserves_previous_setting()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        Directory.CreateDirectory(Path.Combine(_root.Path, "data", "auto-cleanup.json.tmp"));
+        var result = await client.PutAsJsonAsync("/api/settings/auto-cleanup", new { enabled = true });
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
+        Assert.False((await client.GetFromJsonAsync<DiskStatus>("/api/disk"))!.CleanupEnabled);
+    }
+
+    [Fact]
     public async Task Status_is_available_without_special_headers()
     {
         using var client = _factory.CreateClient();

@@ -71,7 +71,10 @@
       <strong id="disk-label">Host disk</strong>
       <progress id="disk-meter" max="100" aria-label="Host disk usage"></progress>
       <span id="disk-detail">Checking space…</span>
-      <span id="cleanup-state"></span>
+      <label id="cleanup-state">
+        <input type="checkbox" role="switch" id="auto-cleanup" disabled>
+        Automatic cleanup
+      </label>
     </div>
 
     <section class="panel">

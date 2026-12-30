@@ -45,10 +45,18 @@
   let selfUpdating = false;
   // True while an Update All runs; the server refuses a self-update then, so the button follows suit.
   let updateRunning = false;
+  const cleanup = document.getElementById("auto-cleanup");
+  let savingCleanup = false;
+  let cleanupAvailable = false;
+
+  function reflectCleanup() {
+    cleanup.disabled = !cleanupAvailable || savingCleanup || updateRunning || selfUpdating;
+  }
 
   // One place decides whether anything that starts work may be pressed: the self-update button
   // and the per-folder update buttons are all blocked while an update or a self-update runs.
   function reflectUpdateButtons() {
+    reflectCleanup();
     elements.selfUpdateButton.disabled = selfUpdating || updateRunning;
     elements.selfUpdateButton.title = updateRunning ? "Wait for the running update to finish" : "";
     for (const button of elements.stacks.querySelectorAll(".stack-update")) {
@@ -141,6 +149,7 @@
 
   let diskRequest = 0;
   async function refreshDisk() {
+    if (savingCleanup) return;
     const request = ++diskRequest;
     let disk;
     try {
@@ -158,11 +167,43 @@
     meter.value = disk?.usedPercent ?? 0;
     document.getElementById("disk-detail").textContent = meter.hidden ? "Usage unavailable" :
       disk.usedPercent + "% used · " + (disk.freeBytes / 1073741824).toFixed(1) + " GiB free";
-    document.getElementById("cleanup-state").textContent = disk ?
-      "Automatic cleanup " + (disk.cleanupEnabled ? "on" : "off") : "";
+    cleanupAvailable = !!disk?.cleanupAvailable;
+    if (disk) cleanup.checked = disk.cleanupEnabled;
+    cleanup.parentElement.title = cleanupAvailable ? "Clean up Docker after successful updates" :
+      (disk ? "No cleanup targets enabled" : "Settings unavailable");
+    reflectCleanup();
   }
   refreshDisk();
   setInterval(refreshDisk, 60000);
+
+  cleanup.addEventListener("change", async function () {
+    const enabled = cleanup.checked;
+    if (enabled && !window.confirm("Enable automatic cleanup across the entire Docker host? After successful updates, eligible dangling images and build cache may be removed, including old rollback images. Volumes are kept.")) {
+      cleanup.checked = false;
+      return;
+    }
+    savingCleanup = true;
+    ++diskRequest;
+    reflectCleanup();
+    try {
+      const response = await fetch("/api/settings/auto-cleanup", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "ComposeWellness" },
+        body: JSON.stringify({ enabled }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body.enabled !== enabled)
+        throw new Error(body.error || "Could not confirm the cleanup setting.");
+      setMessage("Automatic cleanup " + (enabled ? "enabled." : "disabled."));
+    } catch (error) {
+      cleanup.checked = !enabled;
+      setMessage(error.message, true);
+    } finally {
+      savingCleanup = false;
+      reflectCleanup();
+      refreshDisk();
+    }
+  });
 
   // Self-update: the server only writes a trigger file; a root-owned systemd unit does the rest
   // and restarts the service, so this page waits for the version to change and then reloads.

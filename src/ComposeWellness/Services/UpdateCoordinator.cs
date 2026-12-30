@@ -86,6 +86,16 @@ public sealed class UpdateCoordinator(
         }
     }
 
+    public bool TrySetCleanup(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_session is { State: UpdateState.Running }) return false;
+            maintenance.SavePreference(enabled);
+            return true;
+        }
+    }
+
     /// <summary>Cancels the running update, if any. Called when the host is shutting down.</summary>
     public void CancelRunningUpdate()
     {

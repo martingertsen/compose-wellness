@@ -3,12 +3,45 @@ using Microsoft.Extensions.Options;
 
 namespace ComposeWellness.Services;
 
-public sealed record DiskStatus(string Path, long? FreeBytes, int? UsedPercent, string Level, bool CleanupEnabled);
+public sealed record DiskStatus(string Path, long? FreeBytes, int? UsedPercent, string Level, bool CleanupEnabled, bool CleanupAvailable);
 
 public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IProcessRunner runner)
 {
     private readonly ComposeWellnessOptions _settings = options.Value;
-    private bool Enabled => _settings.AutoCleanup && (_settings.PruneImages || _settings.PruneBuildCache);
+    private volatile bool _enabled = LoadPreference(options.Value);
+    public bool Available => _settings.PruneImages || _settings.PruneBuildCache;
+    private bool Enabled => Available && _enabled;
+
+    private static string PreferencePath(ComposeWellnessOptions settings) =>
+        Path.Combine(string.IsNullOrWhiteSpace(settings.DataDirectory)
+            ? AppContext.BaseDirectory : settings.DataDirectory, "auto-cleanup.json");
+
+    private static bool LoadPreference(ComposeWellnessOptions settings)
+    {
+        try
+        {
+            return File.ReadAllText(PreferencePath(settings)).Trim() == "true";
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return settings.AutoCleanup;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Never enable pruning if the saved preference cannot be read.
+            return false;
+        }
+    }
+
+    // Serialized with update starts by UpdateCoordinator. Publish only after a successful save.
+    internal void SavePreference(bool enabled)
+    {
+        var path = PreferencePath(_settings);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".tmp", enabled ? "true" : "false");
+        File.Move(path + ".tmp", path, overwrite: true);
+        _enabled = enabled;
+    }
 
     public DiskStatus Read()
     {
@@ -23,7 +56,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
         }
     }
 
-    private DiskStatus Unknown() => new(_settings.DiskPath, null, null, "unknown", Enabled);
+    private DiskStatus Unknown() => new(_settings.DiskPath, null, null, "unknown", Enabled, Available);
 
     internal DiskStatus Measure(long total, long free, long available)
     {
@@ -33,7 +66,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
         var percent = (int)Math.Ceiling(100m * used / (used + available));
         var level = percent >= _settings.DiskCriticalPercent ? "critical"
             : percent >= _settings.DiskWarningPercent ? "warning" : "normal";
-        return new(_settings.DiskPath, available, percent, level, Enabled);
+        return new(_settings.DiskPath, available, percent, level, Enabled, Available);
     }
 
     internal static void Check(DiskStatus disk, IUpdateLog log)

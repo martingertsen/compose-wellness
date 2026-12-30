@@ -78,14 +78,11 @@ bytes stops the run before pulling. An unavailable reading produces a warning. S
 to the local Docker data directory if it is on another filesystem. If disk logging fails,
 the live log continues and reports the failure.
 
-Cleanup is **off by default**. To enable it, run `sudo systemctl edit compose-wellness` and add:
-
-```ini
-[Service]
-Environment="ComposeWellness__AutoCleanup=true"
-```
-
-Restart with `sudo systemctl restart compose-wellness` when idle. After a successful run
+Cleanup is **off by default**. When idle, use **Automatic cleanup** next to the disk meter
+and confirm to enable it. Switch it off there at any time between runs. The dashboard choice
+takes effect immediately and overrides the AutoCleanup startup default. It is saved in
+`auto-cleanup.json` in DataDirectory and survives upgrades. Anyone with dashboard access
+can change it. Disabling both prune targets in host configuration prevents activation. After a successful run
 (including a single stack), cleanup runs once across the **entire Docker daemon**.
 Failed, cancelled and entirely skipped runs do not trigger cleanup. The default commands are
 `docker image prune -f --filter until=168h` and `docker builder prune -f --filter until=168h`.
@@ -403,6 +400,7 @@ what runs during that update. Access to the Docker socket is equivalent to root 
 
 | Method | Path                        | Description |
 |--------|-----------------------------|-------------|
+| `PUT`  | `/api/settings/auto-cleanup` | Persist `{"enabled":true}` or `{"enabled":false}` while idle. |
 | `GET`  | `/api/disk`                 | Host disk usage, level and cleanup state. |
 | `GET`  | `/api/status`               | Current state, results so far and summary when finished. |
 | `GET`  | `/api/stacks`               | Directories the next update would process (those with an `update.sh` or a Compose file), without asking Docker. |

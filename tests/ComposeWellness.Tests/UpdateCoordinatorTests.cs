@@ -41,6 +41,7 @@ public sealed class UpdateCoordinatorTests
         var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a")), updateService);
 
         Assert.True(coordinator.TryStartUpdate());
+        Assert.False(coordinator.TrySetCleanup(true));
         Assert.False(coordinator.TryStartUpdate());
         Assert.Equal(UpdateState.Running, coordinator.GetStatus().State);
 

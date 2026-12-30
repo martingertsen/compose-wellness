@@ -205,6 +205,29 @@ api.MapPost("/self-update", async (HttpRequest request, IReleaseChecker releases
     }
 });
 
+api.MapPut("/settings/auto-cleanup", (HttpRequest request, CleanupChange change, DiskMaintenance disk) =>
+{
+    if (!HasRequestHeader(request)) return MissingHeader();
+    if (change.Enabled is not bool enabled)
+        return Results.BadRequest(new { error = "Specify enabled as true or false." });
+    if (enabled && !disk.Available)
+        return Results.Conflict(new { error = "Both cleanup targets are disabled by configuration." });
+
+    try
+    {
+        if (!coordinator.TrySetCleanup(enabled))
+            return Results.Conflict(new { error = "Wait for the running update to finish." });
+        app.Logger.LogInformation("Automatic cleanup set to {Enabled} from the web UI.", enabled);
+        return Results.Ok(new { enabled });
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        app.Logger.LogError(ex, "Could not save automatic cleanup preference.");
+        return Results.Json(new { error = "Cannot save cleanup settings. Check disk space and permissions." },
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
+});
+
 api.MapPut("/settings/root-directory", async (HttpRequest request, RootDirectoryChange change, CancellationToken cancellationToken) =>
 {
     if (!HasRequestHeader(request))
@@ -240,6 +263,8 @@ api.MapPut("/settings/root-directory", async (HttpRequest request, RootDirectory
 });
 
 app.Run();
+
+internal sealed record CleanupChange(bool? Enabled);
 
 /// <summary>Request body for changing the root directory.</summary>
 internal sealed record RootDirectoryChange(string? RootDirectory);
