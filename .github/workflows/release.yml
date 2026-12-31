@@ -26,11 +26,11 @@ jobs:
       matrix:
         rid: [linux-x64, linux-arm64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
@@ -40,7 +40,7 @@ jobs:
       - name: Publish ${{ matrix.rid }}
         run: bash ./deploy/publish.sh ${{ matrix.rid }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: compose-wellness-${{ matrix.rid }}
           path: dist/compose-wellness-${{ matrix.rid }}.tar.gz
@@ -50,11 +50,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

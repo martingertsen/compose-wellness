@@ -92,9 +92,8 @@ bytes stops the run before pulling. An unavailable reading produces a warning. S
 to the local Docker data directory if it is on another filesystem. If disk logging fails,
 the live log continues and reports the failure.
 
-Cleanup is **off by default**. When idle, use **Automatic cleanup** next to the disk meter
-and confirm to enable it. Switch it off there at any time between runs. The dashboard choice
-takes effect immediately and overrides the AutoCleanup startup default. It is saved in
+Cleanup is **off by default**. In **Settings → Automatic cleanup**, toggle **Run after successful updates**,
+choose **Save settings** and confirm when enabling. The saved choice overrides the AutoCleanup startup default. It is saved in
 `auto-cleanup.json` in DataDirectory and survives upgrades. Anyone with dashboard access
 can change it. Disabling both prune targets in host configuration prevents activation. After a successful run
 (including a single stack), cleanup runs once across the **entire Docker daemon**.

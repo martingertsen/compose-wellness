@@ -476,13 +476,15 @@ main {
 .disk[data-level="unknown"] { --level: var(--muted); }
 .disk strong { color: var(--level); }
 .disk progress { accent-color: var(--level); width: 9rem; }
-#cleanup-state { margin-left: auto; display: flex; align-items: center; gap: .55rem; }
 #auto-cleanup {
   appearance: none;
   cursor: pointer;
   margin: 0;
   padding: 3px;
   width: 2.4rem;
+  height: calc(1rem + 6px);
+  flex-shrink: 0;
+  box-sizing: border-box;
   border-radius: 2rem;
   background: var(--muted);
 }

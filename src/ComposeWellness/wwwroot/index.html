@@ -81,7 +81,7 @@
         </fieldset>
         <fieldset>
           <legend>Automatic cleanup</legend>
-          <label><input type="checkbox" name="autoCleanup"> Run after successful updates</label>
+          <label><input type="checkbox" role="switch" id="auto-cleanup" name="autoCleanup"> Run after successful updates</label>
           <label><input type="checkbox" name="pruneImages"> Dangling images</label>
           <label><input type="checkbox" name="pruneBuildCache"> Build cache</label>
           <label>Minimum age (days)<input type="number" name="cleanupAgeDays" required min="1" max="3650"></label>
@@ -125,10 +125,6 @@
       <strong id="disk-label">Host disk</strong>
       <progress id="disk-meter" max="100" aria-label="Host disk usage"></progress>
       <span id="disk-detail">Checking space…</span>
-      <label id="cleanup-state">
-        <input type="checkbox" role="switch" id="auto-cleanup" disabled>
-        Automatic cleanup
-      </label>
     </div>
 
     <section class="panel">
