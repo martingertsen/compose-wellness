@@ -77,7 +77,10 @@ cleanup targets and age, monitored filesystem, disk alerts and log limits. Choos
 The theme follows the browser session. The folder uses `settings.json`. Other saved panel settings
 override startup defaults in `auto-cleanup.json`, including your existing v1.2.1 switch.
 Disabling both prune targets in host configuration still blocks cleanup.
-The About section checks GitHub for updates on demand.
+In **Settings → About**, select **Check for updates**. When a newer version is available,
+choose **Update now** and confirm the restart. **Allow self-update** controls installation
+from both the panel and the banner after **Save settings**. Release checks remain available.
+The switch is locked if the host disables self-update or lacks a trigger path.
 
 **Clean up now** runs once, even with automatic cleanup off or no free space. Save changes first,
 review the host-wide targets and age, then confirm. Results stream to the console. No stacks

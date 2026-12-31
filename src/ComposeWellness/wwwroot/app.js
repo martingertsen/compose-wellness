@@ -41,7 +41,7 @@
   let rootDirectory = "";
   // Version at page load; a different value from /api/settings later means the upgrade landed.
   let runningVersion = null;
-  // True from the moment the server accepted a self-update until it succeeded or timed out.
+  // Block further actions from confirmation until restart, failure or timeout.
   let selfUpdating = false;
   // True while an Update All runs; the server refuses a self-update then, so the button follows suit.
   let updateRunning = false;
@@ -73,6 +73,7 @@
         ? "Click to change the folder that is scanned for stacks"
         : "Changing the folder is disabled by configuration";
       renderUpdateNotice(settings);
+      if (panel.open && !checkingRelease) showVersions(settings);
       // The server started a fresh release check because its result was stale; ask again a few
       // times so a release published minutes ago shows up without waiting for the next timer run.
       if (settings.checking && !settings.updateAvailable && attempt < 5) {
@@ -209,21 +210,28 @@
       return;
     }
 
-    elements.selfUpdateButton.disabled = true;
+    if (panel.open) {
+      panel.close();
+      elements.selfUpdateLink.hidden = !releaseInfo.releaseUrl;
+      if (releaseInfo.releaseUrl) elements.selfUpdateLink.href = releaseInfo.releaseUrl;
+    }
+    selfUpdating = true;
+    reflectUpdateButtons();
     elements.button.disabled = true;
     try {
       const response = await fetch("/api/self-update", { method: "POST", headers: { "X-Requested-With": "ComposeWellness" } });
       const body = await response.json().catch(function () { return {}; });
       if (!response.ok) {
+        selfUpdating = false;
         setUpdateNotice(body.error || ("The server returned HTTP " + response.status + "."), true);
         reflectUpdateButtons();
         elements.button.disabled = false;
         return;
       }
-      selfUpdating = true;
       setUpdateNotice("Updating to " + body.latestVersion + ", this takes about a minute. The page reloads when the new version is running.");
       waitForNewVersion(Date.now() + 3 * 60 * 1000);
     } catch (error) {
+      selfUpdating = false;
       setUpdateNotice("Could not reach the server: " + error.message, true);
       reflectUpdateButtons();
       elements.button.disabled = false;
@@ -423,6 +431,10 @@
   const cleanNow = byId("clean-now");
   let saved = null;
   let saving = false;
+  let checkingRelease = false;
+  let releaseInfo = null;
+  const releaseButton = byId("check-release");
+  const allowSelfUpdate = form.elements.namedItem("allowSelfUpdate");
 
   function feedback(text, error = false) {
     byId("settings-feedback").textContent = text;
@@ -444,6 +456,10 @@
     const result = {};
     for (const key of Object.keys(saved)) {
       const field = form.elements.namedItem(key);
+      if (field === allowSelfUpdate && field.disabled) {
+        result[key] = saved[key];
+        continue;
+      }
       result[key] = field.type === "checkbox" ? field.checked :
         field.type === "number" ? field.valueAsNumber : field.value;
     }
@@ -455,6 +471,17 @@
     const locked = !saved || saving || updateRunning || selfUpdating;
     const changed = saved && JSON.stringify(saved) !== JSON.stringify(readPreferences());
     byId("save-settings").disabled = locked;
+    const available = !!releaseInfo?.updateAvailable && !releaseInfo.updateCheckError;
+    const pending = changed || folder.value !== folder.defaultValue ||
+      byId("settings-theme").value !== (document.documentElement.dataset.theme || "");
+    releaseButton.textContent = checkingRelease ? "Checking…" : available ? "Update now" : "Check for updates";
+    releaseButton.disabled = !saved || !releaseInfo?.updateRepository || saving || checkingRelease ||
+      (available && (locked || pending || !releaseInfo.canSelfUpdate));
+    byId("self-update-hint").textContent = !releaseInfo?.selfUpdateSupported ?
+      "Self-update is disabled or not configured on this host." :
+      available && pending ? "Save changes before updating." :
+      !releaseInfo.canSelfUpdate ? "Enable self-update and save to install releases here." :
+      "Allow installation of new releases from this dashboard.";
     byId("close-settings").disabled = saving;
     for (const group of form.querySelectorAll("fieldset")) group.disabled = saving;
     cleanNow.disabled = locked || changed || !(saved.pruneImages || saved.pruneBuildCache);
@@ -470,13 +497,26 @@
     byId("versions").textContent = "Installed " + info.version + " · " +
       (!info.updateRepository ? "Checks disabled" : info.checking ? "Checking…" :
         info.updateCheckError || ("Latest " + (info.latestVersion || "unknown")));
-    byId("check-release").disabled = !info.updateRepository;
+    releaseInfo = info;
+    allowSelfUpdate.disabled = !info.selfUpdateSupported;
+    if (!info.selfUpdateSupported) allowSelfUpdate.checked = false;
+    reflectPreferences();
   }
 
-  byId("check-release").onclick = async function () {
-    this.disabled = true;
+  releaseButton.onclick = async () => {
+    if (releaseInfo?.updateAvailable && !releaseInfo.updateCheckError) {
+      await startSelfUpdate();
+      return;
+    }
+    await checkRelease(true);
+  };
+
+  async function checkRelease(force) {
+    if (checkingRelease) return;
+    checkingRelease = true;
+    reflectPreferences();
     try {
-      await api("check-release", "POST");
+      if (force) await api("check-release", "POST");
       for (let i = 0; i < 20; i++) {
         const info = await api("settings");
         showVersions(info);
@@ -484,13 +524,12 @@
           renderUpdateNotice(info);
           return;
         }
-        this.disabled = true;
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
       feedback("Check still running. Reopen Settings shortly.");
     } catch (error) { feedback(error.message, true); }
-    finally { this.disabled = false; }
-  };
+    finally { checkingRelease = false; reflectPreferences(); }
+  }
 
   byId("open-settings").onclick = async () => {
     saved = null;
@@ -512,8 +551,9 @@
       folder.disabled = !info.canChangeRootDirectory;
       folder.value = folder.defaultValue = info.rootDirectory;
       byId("settings-theme").value = document.documentElement.dataset.theme || "";
-      showVersions(info);
       saved = data.settings;
+      showVersions(info);
+      if (info.checking) checkRelease(false);
       feedback("");
       reflectPreferences();
     } catch (error) { feedback(error.message, true); }
@@ -555,6 +595,9 @@
       }
       saved = await api("preferences", "PUT", next);
       applyTheme(byId("settings-theme").value);
+      const info = { ...releaseInfo, canSelfUpdate: releaseInfo.selfUpdateSupported && saved.allowSelfUpdate };
+      showVersions(info);
+      renderUpdateNotice(info);
       refreshDisk();
       feedback("Settings saved.");
     } catch (error) { feedback((folderSaved ? "Folder saved. " : "") + error.message, true); }

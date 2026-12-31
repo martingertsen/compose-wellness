@@ -2,6 +2,12 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 - 2026-12-31
+
+- In Settings → About, Check for updates becomes Update now when a release is available.
+- Save Allow self-update to enable or disable installation from the dashboard. Host restrictions
+  still apply. Release checks continue when installation is disabled.
+
 ## 1.3.1 - 2026-12-31
 
 - Move the automatic cleanup switch from the dashboard to the top of the Automatic cleanup

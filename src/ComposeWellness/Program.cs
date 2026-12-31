@@ -193,7 +193,7 @@ api.MapGet("/stacks", (IStackDiscoveryService discovery) =>
     }
 });
 
-api.MapGet("/settings", (IReleaseChecker releases, ISelfUpdateTrigger selfUpdate) => new
+api.MapGet("/settings", (IReleaseChecker releases, ISelfUpdateTrigger selfUpdate, DiskMaintenance disk) => new
 {
     rootDirectory = rootDirectory.Current,
     configuredRootDirectory = rootDirectory.Configured,
@@ -203,7 +203,8 @@ api.MapGet("/settings", (IReleaseChecker releases, ISelfUpdateTrigger selfUpdate
     latestVersion = releases.LatestVersion?.ToString(),
     releaseUrl = releases.ReleaseUrl,
     updateAvailable = releases.UpdateAvailable,
-    canSelfUpdate = selfUpdate.Enabled,
+    selfUpdateSupported = selfUpdate.Enabled,
+    canSelfUpdate = selfUpdate.Enabled && disk.Settings.AllowSelfUpdate,
     // Why the most recent release check failed, or null. Shown so a missing update notice can be explained.
     updateCheckError = releases.LastError,
     // Reading the settings also refreshes a stale release check in the background, so a page
@@ -213,14 +214,14 @@ api.MapGet("/settings", (IReleaseChecker releases, ISelfUpdateTrigger selfUpdate
 
 // Asks the root-owned helper unit to upgrade Compose Wellness to the latest release. The browser
 // cannot choose what gets installed; it can only ask, and only when a newer release is known.
-api.MapPost("/self-update", async (HttpRequest request, IReleaseChecker releases, ISelfUpdateTrigger selfUpdate, CancellationToken cancellationToken) =>
+api.MapPost("/self-update", async (HttpRequest request, IReleaseChecker releases, ISelfUpdateTrigger selfUpdate, DiskMaintenance disk, CancellationToken cancellationToken) =>
 {
     if (!HasRequestHeader(request))
     {
         return MissingHeader();
     }
 
-    if (!selfUpdate.Enabled)
+    if (!selfUpdate.Enabled || !disk.Settings.AllowSelfUpdate)
     {
         return Results.Json(new { error = "Self-update is disabled." }, statusCode: StatusCodes.Status403Forbidden);
     }

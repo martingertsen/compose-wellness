@@ -14,7 +14,8 @@ public sealed record DashboardSettings(
     [property: JsonRequired] int DiskWarningPercent,
     [property: JsonRequired] int DiskCriticalPercent,
     [property: JsonRequired] int MaxLogLines,
-    [property: JsonRequired] int RetainedLogFiles)
+    [property: JsonRequired] int RetainedLogFiles,
+    bool AllowSelfUpdate = true)
 {
     internal string? Validate()
     {

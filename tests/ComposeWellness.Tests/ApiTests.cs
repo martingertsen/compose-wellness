@@ -405,6 +405,44 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Self_update_preference_survives_restart_and_can_be_reenabled()
+    {
+        _releases.UpdateAvailable = true;
+        _releases.LatestVersion = new Version(9, 0, 0);
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        var settings = _factory.Services.GetRequiredService<DiskMaintenance>().Settings;
+        Assert.True(settings.AllowSelfUpdate);
+        (await client.PutAsJsonAsync("/api/preferences", settings with { AllowSelfUpdate = false })).EnsureSuccessStatusCode();
+
+        using var restart = _factory.WithWebHostBuilder(_ => { });
+        using var fresh = restart.CreateClient();
+        fresh.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        var info = await fresh.GetStringAsync("/api/settings");
+        Assert.Contains("\"selfUpdateSupported\":true", info);
+        Assert.Contains("\"canSelfUpdate\":false", info);
+        Assert.Contains("\"updateAvailable\":true", info);
+        Assert.Equal(HttpStatusCode.Forbidden, (await fresh.PostAsync("/api/self-update", null)).StatusCode);
+        Assert.False(File.Exists(_triggerFile));
+
+        (await fresh.PutAsJsonAsync("/api/preferences", settings)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Accepted, (await fresh.PostAsync("/api/self-update", null)).StatusCode);
+        Assert.True(File.Exists(_triggerFile));
+    }
+
+    [Fact]
+    public void Older_preferences_keep_existing_values_and_allow_self_update()
+    {
+        var options = new ComposeWellness.Configuration.ComposeWellnessOptions { DataDirectory = _root.Path };
+        var old = System.Text.Json.JsonSerializer.SerializeToNode(DashboardSettings.Load(options) with { CleanupAgeDays = 17 })!.AsObject();
+        old.Remove("AllowSelfUpdate");
+        File.WriteAllText(DashboardSettings.FilePath(options), old.ToJsonString());
+        var loaded = DashboardSettings.Load(options);
+        Assert.True(loaded.AllowSelfUpdate);
+        Assert.Equal(17, loaded.CleanupAgeDays);
+    }
+
+    [Fact]
     public async Task Self_update_is_forbidden_when_disabled()
     {
         _releases.UpdateAvailable = true;
