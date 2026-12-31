@@ -2,6 +2,12 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.1 - 2026-12-31
+
+- Move the automatic cleanup switch from the dashboard to the top of the Automatic cleanup
+  section in Settings. Use Save settings to apply changes.
+- Upgrade CI and release workflows to GitHub Actions that run on Node.js 24.
+
 ## 1.3.0 - 2026-12-31
 
 - Add a Settings panel for stack updates, theme, cleanup, disk alerts, logging and release checks.
