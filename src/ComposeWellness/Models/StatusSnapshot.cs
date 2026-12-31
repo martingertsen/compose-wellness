@@ -9,4 +9,5 @@ public sealed record StatusSnapshot(
     string? CurrentStack,
     IReadOnlyList<StackResult> Results,
     UpdateSummary? Summary,
-    long LastSequence);
+    long LastSequence,
+    bool CleanupOnly = false);

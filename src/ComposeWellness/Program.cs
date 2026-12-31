@@ -93,6 +93,49 @@ var api = app.MapGroup("/api");
 static bool HasRequestHeader(HttpRequest request) => request.Headers["X-Requested-With"] == "ComposeWellness";
 static IResult MissingHeader() => Results.Json(new { error = "Missing X-Requested-With: ComposeWellness header." }, statusCode: StatusCodes.Status403Forbidden);
 
+api.MapGet("/preferences", (DiskMaintenance disk) => new
+{
+    settings = disk.Settings,
+    mounts = disk.Mounts(),
+    targetsAllowed = disk.TargetsAllowed
+});
+
+api.MapPut("/preferences", (HttpRequest request, DiskMaintenance disk, DashboardSettings settings) =>
+{
+    if (!HasRequestHeader(request)) return MissingHeader();
+    if (settings.Validate() is { } error) return Results.BadRequest(new { error });
+    if (!disk.TargetsAllowed && (settings.PruneImages || settings.PruneBuildCache || settings.AutoCleanup))
+        return Results.BadRequest(new { error = "Cleanup is disabled on this host." });
+    if (!disk.Mounts().Contains(settings.DiskPath))
+        return Results.BadRequest(new { error = "Select a mounted filesystem." });
+    try
+    {
+        if (!coordinator.TrySaveSettings(settings))
+            return Results.Conflict(new { error = "Wait for the running operation to finish." });
+        return Results.Ok(settings);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        app.Logger.LogError(ex, "Saving dashboard preferences failed.");
+        return Results.Json(new { error = "Cannot save settings. Check disk space and permissions." }, statusCode: 500);
+    }
+});
+
+api.MapPost("/cleanup", (HttpRequest request, DashboardSettings settings) =>
+{
+    if (!HasRequestHeader(request)) return MissingHeader();
+    // Require the exact policy the operator saw when confirming the cleanup.
+    return coordinator.TryStartUpdate(cleanup: settings)
+        ? Results.Accepted("/api/status", coordinator.GetStatus())
+        : Results.Conflict(new { error = "Busy, cleanup disabled or settings changed. Reopen Settings and retry." });
+});
+
+api.MapPost("/check-release", (HttpRequest request, IReleaseChecker releases) =>
+{
+    if (!HasRequestHeader(request)) return MissingHeader();
+    return Results.Ok(new { checking = releases.RequestCheckIfStale(TimeSpan.Zero) });
+});
+
 api.MapGet("/disk", (DiskMaintenance disk) => disk.Read());
 api.MapGet("/status", () => coordinator.GetStatus());
 

@@ -59,7 +59,7 @@ public sealed class UpdateCoordinator(
     /// <paramref name="onlyStack"/> set, only the discovered stack folder with exactly that name is
     /// processed; the name is matched against discovery results and never used as a path.
     /// </summary>
-    public bool TryStartUpdate(string? onlyStack = null)
+    public bool TryStartUpdate(string? onlyStack = null, DashboardSettings? cleanup = null)
     {
         lock (_gate)
         {
@@ -68,7 +68,8 @@ public sealed class UpdateCoordinator(
                 return false;
             }
 
-            var session = new Session(Guid.NewGuid(), DateTimeOffset.Now);
+            if (cleanup != null && (!maintenance.Available || cleanup != maintenance.Settings)) return false;
+            var session = new Session(Guid.NewGuid(), DateTimeOffset.Now, cleanup != null);
             _session = session;
             _log.Clear();
             _cancellation = new CancellationTokenSource();
@@ -86,12 +87,22 @@ public sealed class UpdateCoordinator(
         }
     }
 
+    public bool TrySaveSettings(DashboardSettings settings)
+    {
+        lock (_gate)
+        {
+            if (_session is { State: UpdateState.Running }) return false;
+            maintenance.SavePreference(settings);
+            return true;
+        }
+    }
+
     public bool TrySetCleanup(bool enabled)
     {
         lock (_gate)
         {
             if (_session is { State: UpdateState.Running }) return false;
-            maintenance.SavePreference(enabled);
+            maintenance.SavePreference(maintenance.Settings with { AutoCleanup = enabled });
             return true;
         }
     }
@@ -157,6 +168,14 @@ public sealed class UpdateCoordinator(
 
         try
         {
+            if (session.CleanupOnly)
+            {
+                log.App("Starting manual Docker cleanup");
+                var success = await maintenance.CleanupAsync(log, cancellationToken, manual: true);
+                Finish(session, success ? UpdateState.Finished : UpdateState.Failed, log);
+                return;
+            }
+
             log.App(onlyStack is null ? "Starting Docker update" : $"Starting Docker update of {onlyStack} only");
             log.App($"Root directory: {discovery.RootDirectory}");
 
@@ -237,11 +256,15 @@ public sealed class UpdateCoordinator(
     {
         var summary = Summarize(session, DateTimeOffset.Now);
         log.App(string.Empty);
-        log.App(finalState == UpdateState.Finished ? "Update complete" : "Update finished with failures");
-        log.App($"Successful: {summary.Successful}");
-        log.App($"Failed:     {summary.Failed}");
-        log.App($"Skipped:    {summary.Skipped}");
-        log.App($"Recreated:  {summary.Recreated} (stacks with recreated containers)");
+        var operation = session.CleanupOnly ? "Cleanup" : "Update";
+        log.App(finalState == UpdateState.Finished ? $"{operation} complete" : $"{operation} finished with failures");
+        if (!session.CleanupOnly)
+        {
+            log.App($"Successful: {summary.Successful}");
+            log.App($"Failed:     {summary.Failed}");
+            log.App($"Skipped:    {summary.Skipped}");
+            log.App($"Recreated:  {summary.Recreated} (stacks with recreated containers)");
+        }
         log.App($"Duration:   {Format(summary.Duration)}");
 
         lock (_gate)
@@ -351,7 +374,7 @@ public sealed class UpdateCoordinator(
             _session.CurrentStack,
             _session.Results.ToList(),
             summary,
-            _sequence);
+            _sequence, _session.CleanupOnly);
     }
 
     private static UpdateSummary Summarize(Session session, DateTimeOffset end)
@@ -370,8 +393,9 @@ public sealed class UpdateCoordinator(
 
     private static string Format(TimeSpan duration) => duration.ToString(duration.TotalHours >= 1 ? @"hh\:mm\:ss" : @"mm\:ss");
 
-    private sealed class Session(Guid id, DateTimeOffset startedAt)
+    private sealed class Session(Guid id, DateTimeOffset startedAt, bool cleanupOnly)
     {
+        public bool CleanupOnly { get; } = cleanupOnly;
         public Guid Id { get; } = id;
         public DateTimeOffset StartedAt { get; } = startedAt;
         public DateTimeOffset? FinishedAt { get; set; }

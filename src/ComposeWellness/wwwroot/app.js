@@ -57,6 +57,7 @@
   // and the per-folder update buttons are all blocked while an update or a self-update runs.
   function reflectUpdateButtons() {
     reflectCleanup();
+    reflectPreferences();
     elements.selfUpdateButton.disabled = selfUpdating || updateRunning;
     elements.selfUpdateButton.title = updateRunning ? "Wait for the running update to finish" : "";
     for (const button of elements.stacks.querySelectorAll(".stack-update")) {
@@ -445,8 +446,12 @@
   }
 
   function toggleTheme() {
-    const next = isDarkActive() ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
+    applyTheme(isDarkActive() ? "light" : "dark");
+  }
+
+  function applyTheme(next) {
+    if (next) document.documentElement.setAttribute("data-theme", next);
+    else document.documentElement.removeAttribute("data-theme");
     try {
       sessionStorage.setItem("theme", next);
     } catch (error) {
@@ -454,6 +459,164 @@
     }
     reflectTheme();
   }
+
+  const byId = id => document.getElementById(id);
+  const panel = byId("settings-panel");
+  const form = byId("preferences");
+  const folder = byId("settings-folder");
+  const cleanNow = byId("clean-now");
+  let saved = null;
+  let saving = false;
+
+  function feedback(text, error = false) {
+    byId("settings-feedback").textContent = text;
+    byId("settings-feedback").classList.toggle("error", error);
+  }
+
+  async function api(url, method = "GET", data) {
+    const response = await fetch("/api/" + url, {
+      method, cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "ComposeWellness" },
+      body: JSON.stringify(data)
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || "Request failed (" + response.status + ").");
+    return body;
+  }
+
+  function readPreferences() {
+    const result = {};
+    for (const key of Object.keys(saved)) {
+      const field = form.elements.namedItem(key);
+      result[key] = field.type === "checkbox" ? field.checked :
+        field.type === "number" ? field.valueAsNumber : field.value;
+    }
+    return result;
+  }
+
+  function reflectPreferences() {
+    if (!panel.open) return;
+    const locked = !saved || saving || updateRunning || selfUpdating;
+    const changed = saved && JSON.stringify(saved) !== JSON.stringify(readPreferences());
+    byId("save-settings").disabled = locked;
+    byId("close-settings").disabled = saving;
+    for (const group of form.querySelectorAll("fieldset")) group.disabled = saving;
+    cleanNow.disabled = locked || changed || !(saved.pruneImages || saved.pruneBuildCache);
+    byId("clean-hint").textContent = updateRunning ? "Wait for the current operation to finish." :
+      changed ? "Save changes before running cleanup." :
+      cleanNow.disabled ? "" : "Runs once with the saved targets, even if automatic cleanup is off.";
+  }
+
+  function showVersions(info) {
+    const link = byId("settings-github");
+    link.hidden = !info.updateRepository;
+    link.href = "https://github.com/" + info.updateRepository;
+    byId("versions").textContent = "Installed " + info.version + " · " +
+      (!info.updateRepository ? "Checks disabled" : info.checking ? "Checking…" :
+        info.updateCheckError || ("Latest " + (info.latestVersion || "unknown")));
+    byId("check-release").disabled = !info.updateRepository;
+  }
+
+  byId("check-release").onclick = async function () {
+    this.disabled = true;
+    try {
+      await api("check-release", "POST");
+      for (let i = 0; i < 20; i++) {
+        const info = await api("settings");
+        showVersions(info);
+        if (!info.checking) {
+          renderUpdateNotice(info);
+          return;
+        }
+        this.disabled = true;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      feedback("Check still running. Reopen Settings shortly.");
+    } catch (error) { feedback(error.message, true); }
+    finally { this.disabled = false; }
+  };
+
+  byId("open-settings").onclick = async () => {
+    saved = null;
+    panel.showModal();
+    panel.querySelector(".settings-body").scrollTop = 0;
+    feedback("Loading…");
+    reflectPreferences();
+    try {
+      const [data, info] = await Promise.all([api("preferences"), api("settings")]);
+      const select = form.elements.namedItem("diskPath");
+      select.replaceChildren(...data.mounts.map(path => new Option(path, path)));
+      for (const [key, value] of Object.entries(data.settings)) {
+        const field = form.elements.namedItem(key);
+        if (field.type === "checkbox") field.checked = value;
+        else field.value = value;
+      }
+      for (const key of ["autoCleanup", "pruneImages", "pruneBuildCache"])
+        form.elements.namedItem(key).disabled = !data.targetsAllowed;
+      folder.disabled = !info.canChangeRootDirectory;
+      folder.value = folder.defaultValue = info.rootDirectory;
+      byId("settings-theme").value = document.documentElement.dataset.theme || "";
+      showVersions(info);
+      saved = data.settings;
+      feedback("");
+      reflectPreferences();
+    } catch (error) { feedback(error.message, true); }
+  };
+  byId("close-settings").onclick = () => panel.close();
+  panel.oncancel = event => { if (saving) event.preventDefault(); };
+  form.oninput = () => { feedback(""); reflectPreferences(); };
+
+  function targets(settings) {
+    return [settings.pruneImages && "dangling images", settings.pruneBuildCache && "build cache"]
+      .filter(Boolean).join(" and ") + " (minimum age: " + settings.cleanupAgeDays + " days)";
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (byId("save-settings").disabled) return;
+    const next = readPreferences();
+    if (next.diskWarningPercent >= next.diskCriticalPercent)
+      return feedback("Warning must be below critical.", true);
+    if (next.autoCleanup && !(next.pruneImages || next.pruneBuildCache))
+      return feedback("Select a cleanup target.", true);
+    const warnings = [];
+    if (next.removeOrphans && !saved.removeOrphans) warnings.push("Remove orphan containers during stack updates?");
+    if (next.autoCleanup && (!saved.autoCleanup || targets(next) !== targets(saved)))
+      warnings.push("Automatically remove " + targets(next) + " across the entire Docker host after successful updates?");
+    if (next.retainedLogFiles < saved.retainedLogFiles)
+      warnings.push("Keep only " + next.retainedLogFiles + " archived logs after the next run?");
+    if (warnings.length && !window.confirm(warnings.join("\n\n"))) return;
+    saving = true;
+    reflectPreferences();
+    let folderSaved = false;
+    try {
+      if (!folder.disabled && folder.value !== folder.defaultValue) {
+        const result = await api("settings/root-directory", "PUT", { rootDirectory: folder.value });
+        folder.value = folder.defaultValue = rootDirectory = result.rootDirectory;
+        elements.rootPath.textContent = rootDirectory;
+        folderSaved = true;
+        loadStacks();
+      }
+      saved = await api("preferences", "PUT", next);
+      applyTheme(byId("settings-theme").value);
+      refreshDisk();
+      feedback("Settings saved.");
+    } catch (error) { feedback((folderSaved ? "Folder saved. " : "") + error.message, true); }
+    finally { saving = false; reflectPreferences(); }
+  };
+
+  cleanNow.onclick = async () => {
+    if (cleanNow.disabled || !window.confirm("Remove " + targets(saved) +
+        " across the entire Docker host now? Old rollback images may be removed. Volumes are kept.")) return;
+    saving = true;
+    reflectPreferences();
+    try {
+      await api("cleanup", "POST", saved);
+      panel.close();
+      elements.console?.scrollIntoView({ block: "nearest" });
+    } catch (error) { feedback(error.message, true); }
+    finally { saving = false; reflectPreferences(); }
+  };
 
   darkQuery.addEventListener("change", reflectTheme);
   elements.themeToggle.addEventListener("click", toggleTheme);
@@ -580,7 +743,7 @@
     reflectUpdateButtons();
 
     if (status.state === "running") {
-      setMessage("Update in progress. Closing this page does not stop it.");
+      setMessage(status.cleanupOnly ? "Docker cleanup in progress…" : "Update in progress. Closing this page does not stop it.");
     } else if (status.state === "idle") {
       setMessage("");
     }
@@ -593,7 +756,11 @@
 
   function renderSummary(status) {
     const summary = status.summary;
-    elements.summaryTitle.textContent = status.state === "failed" ? "Update finished with failures" : "Update complete";
+    const operation = status.cleanupOnly ? "Cleanup" : "Update";
+    elements.summaryTitle.textContent = operation + (status.state === "failed" ? " finished with failures" : " complete");
+    for (const count of [elements.countSuccess, elements.countFailed, elements.countSkipped, elements.countRecreated])
+      count.parentElement.hidden = !!status.cleanupOnly;
+    elements.resultsBody.closest(".table-wrap").hidden = !!status.cleanupOnly;
     elements.countSuccess.textContent = summary.successful;
     elements.countFailed.textContent = summary.failed;
     elements.countSkipped.textContent = summary.skipped;

@@ -7,40 +7,24 @@ public sealed record DiskStatus(string Path, long? FreeBytes, int? UsedPercent, 
 
 public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IProcessRunner runner)
 {
-    private readonly ComposeWellnessOptions _settings = options.Value;
-    private volatile bool _enabled = LoadPreference(options.Value);
-    public bool Available => _settings.PruneImages || _settings.PruneBuildCache;
-    private bool Enabled => Available && _enabled;
+    private volatile DashboardSettings _settings = DashboardSettings.Load(options.Value).Apply(options.Value);
+    public DashboardSettings Settings => _settings;
+    public bool TargetsAllowed => options.Value.PruneImages || options.Value.PruneBuildCache;
+    public bool Available => TargetsAllowed && (_settings.PruneImages || _settings.PruneBuildCache);
+    private bool Enabled => Available && _settings.AutoCleanup;
 
-    private static string PreferencePath(ComposeWellnessOptions settings) =>
-        Path.Combine(string.IsNullOrWhiteSpace(settings.DataDirectory)
-            ? AppContext.BaseDirectory : settings.DataDirectory, "auto-cleanup.json");
+    public string[] Mounts() => DriveInfo.GetDrives().Select(d => d.Name)
+        .Where(p => !p.StartsWith("/proc") && !p.StartsWith("/sys") && !p.StartsWith("/dev")
+            && !p.StartsWith("/run/") && !p.Contains("/overlay") && !p.StartsWith("/var/lib/docker/containers/"))
+        .Append(options.Value.DiskPath).Distinct().Order().ToArray();
 
-    private static bool LoadPreference(ComposeWellnessOptions settings)
+    internal void SavePreference(DashboardSettings settings)
     {
-        try
-        {
-            return File.ReadAllText(PreferencePath(settings)).Trim() == "true";
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return settings.AutoCleanup;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Never enable pruning if the saved preference cannot be read.
-            return false;
-        }
-    }
-
-    // Serialized with update starts by UpdateCoordinator. Publish only after a successful save.
-    internal void SavePreference(bool enabled)
-    {
-        var path = PreferencePath(_settings);
+        var path = DashboardSettings.FilePath(options.Value);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path + ".tmp", enabled ? "true" : "false");
+        File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(settings));
         File.Move(path + ".tmp", path, overwrite: true);
-        _enabled = enabled;
+        _settings = settings.Apply(options.Value);
     }
 
     public DiskStatus Read()
@@ -82,9 +66,10 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
             throw new IOException($"No space available on {disk.Path}. Free space before retrying.");
     }
 
-    public async Task CleanupAsync(IUpdateLog log, CancellationToken token)
+    public async Task<bool> CleanupAsync(IUpdateLog log, CancellationToken token, bool manual = false)
     {
-        if (!Enabled) return;
+        if (!Available || (!manual && !Enabled)) return false;
+        var success = true;
 
         foreach (var target in new[] { "image", "builder" })
         {
@@ -98,13 +83,16 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
             {
                 // Stream Docker's own reclaimed-space totals, including builder's Total line.
                 var result = await runner.RunAsync(request, log.Process, token);
+                success &= result.ExitCode == 0;
                 if (result.ExitCode != 0)
                     log.App($"Warning: {target} cleanup exited with code {result.ExitCode}.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                success = false;
                 log.App($"Warning: {target} cleanup failed: {ex.Message}");
             }
         }
+        return success;
     }
 }

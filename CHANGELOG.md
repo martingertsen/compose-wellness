@@ -2,6 +2,12 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 - 2026-12-31
+
+- Add a Settings panel for stack updates, theme, cleanup, disk alerts, logging and release checks.
+- Add Clean up now with a host-wide confirmation, live progress and a separate cleanup result.
+- Preserve the automatic cleanup choice from v1.2.1. Manual cleanup works independently.
+
 ## 1.2.1 - 2026-12-30
 
 - Turn automatic Docker cleanup on or off from the dashboard. The choice takes effect

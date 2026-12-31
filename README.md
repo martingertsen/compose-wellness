@@ -70,6 +70,20 @@ docker compose --ansi never up -d           # plus --remove-orphans when RemoveO
   example a service you removed from the file. Enable it if you want those cleaned up
   automatically; leave it off if you prefer nothing to be deleted without you asking.
 
+### Settings
+
+Open the gear in the header to change the theme, stack folder (if permitted), orphan removal,
+cleanup targets and age, monitored filesystem, disk alerts and log limits. Choose **Save settings**.
+The theme follows the browser session. The folder uses `settings.json`. Other saved panel settings
+override startup defaults in `auto-cleanup.json`, including your existing v1.2.1 switch.
+Disabling both prune targets in host configuration still blocks cleanup.
+The About section checks GitHub for updates on demand.
+
+**Clean up now** runs once, even with automatic cleanup off or no free space. Save changes first,
+review the host-wide targets and age, then confirm. Results stream to the console. No stacks
+are updated. Cleanup and updates cannot run together. Failed manual cleanup is marked failed.
+Anyone who can reach the dashboard can change these settings and run cleanup.
+
 ### Host disk and optional cleanup
 
 The dashboard checks the host filesystem every minute and after updates. The same check
@@ -401,6 +415,10 @@ what runs during that update. Access to the Docker socket is equivalent to root 
 | Method | Path                        | Description |
 |--------|-----------------------------|-------------|
 | `PUT`  | `/api/settings/auto-cleanup` | Persist `{"enabled":true}` or `{"enabled":false}` while idle. |
+| `GET`  | `/api/preferences` | Panel settings, mounted filesystems and host cleanup permission. |
+| `PUT`  | `/api/preferences` | Save the complete settings object while idle. |
+| `POST` | `/api/cleanup` | Start manual cleanup with the exact saved settings object as confirmation. |
+| `POST` | `/api/check-release` | Request a fresh GitHub release check. |
 | `GET`  | `/api/disk`                 | Host disk usage, level and cleanup state. |
 | `GET`  | `/api/status`               | Current state, results so far and summary when finished. |
 | `GET`  | `/api/stacks`               | Directories the next update would process (those with an `update.sh` or a Compose file), without asking Docker. |

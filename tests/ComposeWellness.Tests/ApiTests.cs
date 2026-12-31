@@ -70,6 +70,73 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Preferences_migrate_legacy_choice_validate_and_survive_restart()
+    {
+        File.WriteAllText(Path.Combine(_root.CreateDirectory("data"), "auto-cleanup.json"), "true");
+        using var client = _factory.CreateClient();
+        var original = _factory.Services.GetRequiredService<DiskMaintenance>().Settings;
+        Assert.True(original.AutoCleanup);
+        var next = original with { CleanupAgeDays = 15, MaxLogLines = 100, RemoveOrphans = true };
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync("/api/preferences", next)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/cleanup", original)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/check-release", null)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        foreach (var invalid in new[] { next with { DiskPath = "relative" }, next with { DiskWarningPercent = 90 },
+            next with { CleanupAgeDays = 0 }, next with { RetainedLogFiles = -1 }, next with { MaxLogLines = 0 },
+            next with { PruneImages = false, PruneBuildCache = false } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/preferences", invalid)).StatusCode);
+        Assert.Equal(original, _factory.Services.GetRequiredService<DiskMaintenance>().Settings);
+        (await client.PutAsJsonAsync("/api/preferences", next)).EnsureSuccessStatusCode();
+        using var restart = _factory.WithWebHostBuilder(_ => { });
+        Assert.Equal(next, restart.Services.GetRequiredService<DiskMaintenance>().Settings);
+        (await client.PostAsync("/api/check-release", null)).EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData(0, "finished")]
+    [InlineData(1, "failed")]
+    public async Task Manual_cleanup_uses_only_confirmed_targets_without_enabling_auto(int exitCode, string state)
+    {
+        var runner = new FakeProcessRunner().On("image prune", exitCode);
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<IProcessRunner>(runner)));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        var disk = factory.Services.GetRequiredService<DiskMaintenance>();
+        var original = disk.Settings;
+        var next = original with { PruneBuildCache = false, CleanupAgeDays = 3 };
+        (await client.PutAsJsonAsync("/api/preferences", next)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/cleanup", original)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/cleanup", next)).StatusCode);
+        await factory.Services.GetRequiredService<UpdateCoordinator>().CurrentRun!;
+        Assert.Equal("docker image prune -f --filter until=72h", Assert.Single(runner.Requests).DisplayCommand);
+        Assert.False(disk.Read().CleanupEnabled);
+        var status = await client.GetStringAsync("/api/status");
+        Assert.Contains("\"cleanupOnly\":true", status);
+        Assert.Contains($"\"state\":\"{state}\"", status);
+    }
+
+    [Fact]
+    public async Task Manual_cleanup_excludes_updates_and_settings_changes()
+    {
+        var runner = new BlockingProcessRunner();
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<IProcessRunner>(runner)));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        var settings = factory.Services.GetRequiredService<DiskMaintenance>().Settings;
+        try
+        {
+            Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/cleanup", settings)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync("/api/update", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/cleanup", settings)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync("/api/preferences", settings)).StatusCode);
+        }
+        finally { runner.Release(); }
+        await factory.Services.GetRequiredService<UpdateCoordinator>().CurrentRun!;
+    }
+
+    [Fact]
     public async Task Status_is_available_without_special_headers()
     {
         using var client = _factory.CreateClient();
