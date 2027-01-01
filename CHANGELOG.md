@@ -2,6 +2,11 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.1 - 2027-01-01
+
+- Show total space reclaimed by automatic cleanup between Recreated and Duration in each
+  update summary. A dash indicates a skipped run or an incomplete total.
+
 ## 1.5.0 - 2027-01-01
 
 - Add read-only System Information in Settings, including host and Docker versions, active

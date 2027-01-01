@@ -16,6 +16,7 @@
     countFailed: document.getElementById("count-failed"),
     countSkipped: document.getElementById("count-skipped"),
     countRecreated: document.getElementById("count-recreated"),
+    countCleanup: document.getElementById("count-cleanup"),
     countDuration: document.getElementById("count-duration"),
     startedAt: document.getElementById("started-at"),
     finishedAt: document.getElementById("finished-at"),
@@ -819,6 +820,17 @@
     }
   }
 
+  function formatCleanup(bytes) {
+    if (bytes == null) return "—";
+    const units = ["B", "kB", "MB", "GB", "TB", "PB", "EB"];
+    let unit = 0;
+    while (bytes >= 1000 && unit < units.length - 1) {
+      bytes /= 1000;
+      unit++;
+    }
+    return Number(bytes.toFixed(2)) + " " + units[unit];
+  }
+
   function renderSummary(status) {
     const summary = status.summary;
     const operation = status.cleanupOnly ? "Cleanup" : "Update";
@@ -830,6 +842,10 @@
     elements.countFailed.textContent = summary.failed;
     elements.countSkipped.textContent = summary.skipped;
     elements.countRecreated.textContent = summary.recreated;
+    elements.countCleanup.parentElement.hidden = !summary.cleanupEnabled;
+    elements.countCleanup.textContent = formatCleanup(summary.cleanupBytes);
+    elements.countCleanup.title = summary.cleanupBytes == null ?
+      "Cleanup skipped or no complete total reported" : "Total reclaimed from images and build cache";
     elements.countDuration.textContent = formatDuration(summary.duration);
     elements.startedAt.textContent = status.startedAt ? "Started " + formatDateTime(status.startedAt) + "." : "";
     elements.finishedAt.textContent = status.finishedAt ? "Finished " + formatDateTime(status.finishedAt) + "." : "";

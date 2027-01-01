@@ -13,7 +13,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
     public CleanupReport? LastAutomatic => _lastAutomatic;
     public bool TargetsAllowed => options.Value.PruneImages || options.Value.PruneBuildCache;
     public bool Available => TargetsAllowed && (_settings.PruneImages || _settings.PruneBuildCache);
-    private bool Enabled => Available && _settings.AutoCleanup;
+    internal bool Enabled => Available && _settings.AutoCleanup;
 
     public string[] Mounts() => DriveInfo.GetDrives().Select(d => d.Name)
         .Where(p => !p.StartsWith("/proc") && !p.StartsWith("/sys") && !p.StartsWith("/dev")
@@ -68,9 +68,9 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
             throw new IOException($"No space available on {disk.Path}. Free space before retrying.");
     }
 
-    public async Task<bool> CleanupAsync(IUpdateLog log, CancellationToken token, bool manual = false)
+    public async Task<CleanupReport?> CleanupAsync(IUpdateLog log, CancellationToken token, bool manual = false)
     {
-        if (!Available || (!manual && !Enabled)) return false;
+        if (!Available || (!manual && !Enabled)) return null;
         var success = true;
         string? images = null, cache = null;
 
@@ -98,12 +98,12 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
                 log.App($"Warning: {target} cleanup failed: {ex.Message}");
             }
         }
+        var report = new CleanupReport(DateTimeOffset.UtcNow, success, images, cache);
         if (!manual)
         {
-            var report = new CleanupReport(DateTimeOffset.UtcNow, success, images, cache);
             _lastAutomatic = report;
             report.Save(options.Value, log);
         }
-        return success;
+        return report;
     }
 }

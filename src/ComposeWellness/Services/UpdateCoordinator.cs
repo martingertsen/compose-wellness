@@ -70,6 +70,7 @@ public sealed class UpdateCoordinator(
 
             if (cleanup != null && (!maintenance.Available || cleanup != maintenance.Settings)) return false;
             var session = new Session(Guid.NewGuid(), DateTimeOffset.Now, cleanup != null);
+            session.CleanupEnabled = !session.CleanupOnly && maintenance.Enabled;
             _session = session;
             _log.Clear();
             _cancellation = new CancellationTokenSource();
@@ -171,7 +172,7 @@ public sealed class UpdateCoordinator(
             if (session.CleanupOnly)
             {
                 log.App("Starting manual Docker cleanup");
-                var success = await maintenance.CleanupAsync(log, cancellationToken, manual: true);
+                var success = (await maintenance.CleanupAsync(log, cancellationToken, manual: true))?.Success == true;
                 Finish(session, success ? UpdateState.Finished : UpdateState.Failed, log);
                 return;
             }
@@ -214,8 +215,11 @@ public sealed class UpdateCoordinator(
                     : $"{stack.Name}: {Describe(result.Outcome)} - {result.Message}");
             }
 
-            if (!anyFailed && session.Results.Any(r => r.Outcome == StackOutcome.Success))
-                await maintenance.CleanupAsync(log, cancellationToken);
+            if (session.CleanupEnabled && !anyFailed && session.Results.Any(r => r.Outcome == StackOutcome.Success))
+            {
+                var report = await maintenance.CleanupAsync(log, cancellationToken);
+                session.CleanupBytes = report?.ReclaimedBytes(maintenance.Settings.PruneImages, maintenance.Settings.PruneBuildCache);
+            }
 
             Finish(session, anyFailed ? UpdateState.Failed : UpdateState.Finished, log);
         }
@@ -386,7 +390,7 @@ public sealed class UpdateCoordinator(
             results.Count(r => r.Outcome == StackOutcome.Failed),
             results.Count(r => r.Outcome == StackOutcome.Skipped),
             results.Count(r => r.RecreatedContainers > 0),
-            end - session.StartedAt);
+            end - session.StartedAt, session.CleanupEnabled, session.CleanupBytes);
     }
 
     private static string Describe(StackOutcome outcome) => outcome.ToString().ToUpperInvariant();
@@ -396,6 +400,8 @@ public sealed class UpdateCoordinator(
     private sealed class Session(Guid id, DateTimeOffset startedAt, bool cleanupOnly)
     {
         public bool CleanupOnly { get; } = cleanupOnly;
+        public bool CleanupEnabled { get; set; }
+        public long? CleanupBytes { get; set; }
         public Guid Id { get; } = id;
         public DateTimeOffset StartedAt { get; } = startedAt;
         public DateTimeOffset? FinishedAt { get; set; }

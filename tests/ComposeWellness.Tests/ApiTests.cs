@@ -182,10 +182,10 @@ public sealed class ApiTests : IDisposable
         });
         var disk = new DiskMaintenance(options, runner);
         Assert.Null(disk.LastAutomatic);
-        Assert.True(await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None));
+        Assert.True((await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None))?.Success);
         Assert.Equal("123.5MB", disk.LastAutomatic!.Images);
         Assert.Equal("1.2GiB", disk.LastAutomatic.Cache);
-        Assert.True(await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None, manual: true));
+        Assert.True((await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None, manual: true))?.Success);
         Assert.Equal(disk.LastAutomatic, new DiskMaintenance(options, runner).LastAutomatic);
     }
 

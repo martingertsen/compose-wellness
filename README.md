@@ -115,6 +115,9 @@ They target dangling images and eligible build cache. No volumes are pruned. Ima
 is measured from creation, so a newly replaced old image can be removed immediately.
 Tag images you need for rollback. Docker's reclaimed-space totals appear in the update log.
 Cleanup errors are warnings and do not change stack results.
+With automatic cleanup enabled, **Cleanup** in the update summary adds Docker's reported
+totals for the selected targets in decimal units. A dash means cleanup was skipped or no
+complete total was available. A measured zero appears as **0 B**.
 
 ### Custom `update.sh`
 

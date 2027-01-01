@@ -65,7 +65,7 @@ public sealed class UpdateCoordinatorTests
         Assert.Equal(UpdateState.Failed, status.State);
         Assert.Equal(["backend", "database", "frontend"], status.Results.Select(r => r.Name).ToArray());
         Assert.Equal(["backend", "database", "frontend"], updateService.Updated);
-        Assert.Equal(new UpdateSummary(2, 1, 0, 0, status.Summary!.Duration), status.Summary);
+        Assert.Equal(new UpdateSummary(2, 1, 0, 0, status.Summary!.Duration, false, null), status.Summary);
     }
 
     [Fact]
@@ -249,6 +249,8 @@ public sealed class UpdateCoordinatorTests
         var service = new ScriptedUpdateService { Outcomes = { ["a"] = outcome, ["b"] = outcome } };
         var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a"), Compose("b")), service, disk: disk);
         await RunToCompletion(coordinator);
+        Assert.Equal(enabled, coordinator.GetStatus().Summary!.CleanupEnabled);
+        Assert.Null(coordinator.GetStatus().Summary!.CleanupBytes);
         Assert.Equal(expected, runner.Requests.Count);
         if (expected == 0) return;
         Assert.Equal("docker image prune -f --filter until=168h", runner.Requests[0].DisplayCommand);
@@ -256,6 +258,31 @@ public sealed class UpdateCoordinatorTests
         Assert.Contains(coordinator.GetLog(0), e => e.Text.Contains("123MB"));
         Assert.Contains(coordinator.GetLog(0), e => e.Text.Contains("cleanup exited"));
         Assert.Equal(UpdateState.Finished, coordinator.GetStatus().State);
+    }
+
+    [Theory]
+    [InlineData("123.5MB", "1.5GiB", 1734112736L)]
+    [InlineData("0B", "0 B", 0L)]
+    [InlineData("1GB", null, 1000000000L)]
+    [InlineData(null, "2KiB", 2048L)]
+    [InlineData("1MB", "unknown", null)]
+    public async Task Summary_totals_only_the_current_run(string? images, string? cache, long? expected)
+    {
+        using var data = new Fakes.TempDirectory();
+        var runner = new Fakes.FakeProcessRunner()
+            .On("image prune", 0, $"Total reclaimed space: {images}")
+            .On("builder prune", 0, $"Total:\t{cache}");
+        var disk = new DiskMaintenance(Options.Create(new ComposeWellnessOptions
+        {
+            AutoCleanup = true, DataDirectory = data.Path, PruneImages = images != null, PruneBuildCache = cache != null
+        }), runner);
+        var service = new ScriptedUpdateService();
+        var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a")), service, disk: disk);
+        await RunToCompletion(coordinator);
+        Assert.Equal(expected, coordinator.GetStatus().Summary!.CleanupBytes);
+        service.Outcomes["a"] = StackOutcome.Skipped;
+        await RunToCompletion(coordinator);
+        Assert.Null(coordinator.GetStatus().Summary!.CleanupBytes);
     }
 
     [Theory]
