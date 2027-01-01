@@ -149,6 +149,9 @@
       if (response.ok) disk = await response.json();
     } catch { /* Show an unavailable reading instead of stale usage. */ }
     if (request !== diskRequest) return;
+    const indicator = document.getElementById("disk");
+    if (disk) indicator.hidden = !disk.showHostDisk;
+    else if (!indicator.dataset.level) indicator.hidden = false;
     const level = disk?.level || "unknown";
     document.getElementById("disk").dataset.level = level;
     document.getElementById("disk-label").textContent =
@@ -531,7 +534,69 @@
     finally { checkingRelease = false; reflectPreferences(); }
   }
 
+  const systemInfo = byId("system-info");
+  const systemData = byId("system-data");
+  let systemRequest = 0;
+
+  function infoGroup(title, entries) {
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    const list = document.createElement("dl");
+    for (const [label, value] of entries) {
+      const term = document.createElement("dt");
+      const description = document.createElement("dd");
+      term.textContent = label;
+      description.textContent = value || "Unavailable";
+      list.append(term, description);
+    }
+    systemData.append(heading, list);
+  }
+
+  async function refreshSystem() {
+    if (!systemInfo.open || !panel.open) return;
+    const request = ++systemRequest;
+    const button = byId("refresh-system");
+    button.disabled = true;
+    systemData.textContent = "Reading host information…";
+    try {
+      const host = await api("system-info");
+      if (request !== systemRequest) return;
+      const s = host.settings;
+      const minutes = Math.floor(host.uptimeSeconds / 60);
+      const onOff = value => value ? "On" : "Off";
+      systemData.replaceChildren();
+      infoGroup("Host", [
+        ["Hostname", host.hostname], ["OS", host.os], ["Architecture", host.architecture],
+        ["Uptime", Math.floor(minutes / 1440) + "d " + Math.floor(minutes / 60) % 24 + "h " + minutes % 60 + "m"],
+        ["Docker Engine", host.dockerEngine], ["Docker Compose", host.dockerCompose]
+      ]);
+      infoGroup("Active configuration", [
+        ["Stack folder", host.rootDirectory], ["Folder changes", onOff(host.allowRootDirectoryChange)],
+        ["Remove orphans", onOff(s.removeOrphans)], ["Data directory", host.dataDirectory],
+        ["Log directory", host.logDirectory || "Disabled"], ["Live log lines", String(s.maxLogLines)],
+        ["Archived logs", String(s.retainedLogFiles)], ["Filesystem", s.diskPath],
+        ["Warning / critical", s.diskWarningPercent + "% / " + s.diskCriticalPercent + "%"],
+        ["Host disk display", onOff(s.showHostDisk)], ["Automatic cleanup", onOff(host.cleanupEnabled)],
+        ["Cleanup targets", s.pruneImages || s.pruneBuildCache ? targets(s) : "None"],
+        ["Self-update", host.selfUpdateSupported ? onOff(host.selfUpdateEnabled) : "Disabled on host"],
+        ["Repository", host.updateRepository || "Disabled"], ["Trigger file", host.selfUpdateTriggerFile || "Not configured"]
+      ]);
+      const last = host.lastAutomaticCleanup;
+      infoGroup("Last automatic cleanup", last ? [
+        ["Finished", new Date(last.finishedAt).toLocaleString()], ["Result", last.success ? "Successful" : "Failed"],
+        ["Images freed", last.images || "Not reported"], ["Cache freed", last.cache || "Not reported"]
+      ] : [["Result", "No recorded run yet"]]);
+    } catch (error) {
+      if (request === systemRequest) systemData.textContent = error.message;
+    } finally {
+      if (request === systemRequest) button.disabled = false;
+    }
+  }
+
+  systemInfo.ontoggle = refreshSystem;
+  byId("refresh-system").onclick = refreshSystem;
   byId("open-settings").onclick = async () => {
+    systemInfo.open = false;
     saved = null;
     panel.showModal();
     panel.querySelector(".settings-body").scrollTop = 0;
@@ -599,6 +664,7 @@
       showVersions(info);
       renderUpdateNotice(info);
       refreshDisk();
+      refreshSystem();
       feedback("Settings saved.");
     } catch (error) { feedback((folderSaved ? "Folder saved. " : "") + error.message, true); }
     finally { saving = false; reflectPreferences(); }

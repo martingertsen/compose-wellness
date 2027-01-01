@@ -2,6 +2,13 @@
 
 All notable changes to Compose Wellness. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.0 - 2027-01-01
+
+- Add read-only System Information in Settings, including host and Docker versions, active
+  configuration and a persisted summary of the last automatic cleanup.
+- Align Host disk with Update All and let users hide the indicator without disabling checks.
+  Existing installations keep the indicator visible.
+
 ## 1.4.0 - 2026-12-31
 
 - In Settings → About, Check for updates becomes Update now when a release is available.

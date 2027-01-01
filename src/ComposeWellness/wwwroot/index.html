@@ -91,6 +91,7 @@
         </fieldset>
         <fieldset>
           <legend>Disk monitoring</legend>
+          <label><input type="checkbox" name="showHostDisk"> Show host disk on dashboard</label>
           <label>Filesystem<select name="diskPath"></select></label>
           <label>Warning (%)<input type="number" name="diskWarningPercent" required min="1" max="99"></label>
           <label>Critical (%)<input type="number" name="diskCriticalPercent" required min="2" max="100"></label>
@@ -100,6 +101,13 @@
           <label>Live log lines<input type="number" name="maxLogLines" required min="1" max="100000"></label>
           <label>Archived logs<input type="number" name="retainedLogFiles" required min="0" max="1000"></label>
           <small>Zero removes all archived update logs after the next run.</small>
+        </fieldset>
+        <fieldset>
+          <details id="system-info">
+            <summary>System Information</summary>
+            <div id="system-data" aria-live="polite"></div>
+            <button type="button" class="secondary small" id="refresh-system">Refresh</button>
+          </details>
         </fieldset>
         <fieldset>
           <legend>About</legend>
@@ -121,13 +129,12 @@
     <section class="controls">
       <button id="update-all" type="button" disabled>Update All</button>
       <span id="message" class="message" role="status"></span>
+      <div class="disk" id="disk" role="status" hidden>
+        <strong id="disk-label">Host disk</strong>
+        <progress id="disk-meter" max="100" aria-label="Host disk usage"></progress>
+        <span id="disk-detail">Checking space…</span>
+      </div>
     </section>
-
-    <div class="disk" id="disk" role="status">
-      <strong id="disk-label">Host disk</strong>
-      <progress id="disk-meter" max="100" aria-label="Host disk usage"></progress>
-      <span id="disk-detail">Checking space…</span>
-    </div>
 
     <section class="panel">
       <div class="panel-header">

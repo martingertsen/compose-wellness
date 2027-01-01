@@ -244,7 +244,8 @@ public sealed class UpdateCoordinatorTests
         var runner = new Fakes.FakeProcessRunner()
             .On("image prune", 0, "", "Total reclaimed space: 123MB")
             .On("builder prune", 1);
-        var disk = new DiskMaintenance(Options.Create(new ComposeWellnessOptions { AutoCleanup = enabled }), runner);
+        using var data = new Fakes.TempDirectory();
+        var disk = new DiskMaintenance(Options.Create(new ComposeWellnessOptions { AutoCleanup = enabled, DataDirectory = data.Path }), runner);
         var service = new ScriptedUpdateService { Outcomes = { ["a"] = outcome, ["b"] = outcome } };
         var coordinator = CreateCoordinator(new FixedDiscovery(Compose("a"), Compose("b")), service, disk: disk);
         await RunToCompletion(coordinator);

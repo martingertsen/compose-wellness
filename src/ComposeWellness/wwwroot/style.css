@@ -270,6 +270,7 @@ h2 {
 }
 
 .root-display {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -463,6 +464,8 @@ main {
 }
 
 .disk {
+  margin-left: auto;
+  max-width: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -501,6 +504,23 @@ main {
 #auto-cleanup:disabled { opacity: .6; cursor: default; }
 @media (forced-colors: active) { #auto-cleanup { appearance: auto; } }
 
+#system-info summary {
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--accent);
+  cursor: pointer;
+}
+#system-data { margin: 1rem 0; overflow-wrap: anywhere; }
+#system-data h3 { font-size: .88rem; margin: 1rem 0 .45rem; }
+#system-data dl { margin: 0; display: grid; grid-template-columns: 39% 1fr; gap: .5rem .75rem; }
+#system-data dt { color: var(--muted); }
+#system-data dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.controls .message:empty { display: none; }
+.controls .message { flex: 1 1 10rem; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .controls .disk { width: 100%; margin-left: 0; gap: .5rem; }
+  .disk #disk-meter { flex: 1; min-width: 3rem; }
+}
 .controls {
   display: flex;
   flex-wrap: wrap;

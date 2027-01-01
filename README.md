@@ -87,7 +87,16 @@ review the host-wide targets and age, then confirm. Results stream to the consol
 are updated. Cleanup and updates cannot run together. Failed manual cleanup is marked failed.
 Anyone who can reach the dashboard can change these settings and run cleanup.
 
+Expand **Settings → System Information** to see host uptime, Docker versions, active configuration
+and the latest automatic cleanup. Refresh reads the current values. Docker-reported image and
+build cache totals are stored in `last-automatic-cleanup.json` in the data directory from v1.5.0
+onward. Manual runs leave that record unchanged. Anyone with dashboard access can see these
+host details, including local paths and hostname.
+
 ### Host disk and optional cleanup
+
+**Disk monitoring → Show host disk on dashboard** is on by default. Hiding the indicator
+beside Update All leaves disk monitoring and pre-update checks active.
 
 The dashboard checks the host filesystem every minute and after updates. The same check
 runs before an update. Warning (80%) and critical (90%) levels are advisory. Zero available
@@ -417,6 +426,7 @@ what runs during that update. Access to the Docker socket is equivalent to root 
 | Method | Path                        | Description |
 |--------|-----------------------------|-------------|
 | `PUT`  | `/api/settings/auto-cleanup` | Persist `{"enabled":true}` or `{"enabled":false}` while idle. |
+| `GET`  | `/api/system-info` | Read host, Docker, active settings and automatic cleanup information. |
 | `GET`  | `/api/preferences` | Panel settings, mounted filesystems and host cleanup permission. |
 | `PUT`  | `/api/preferences` | Save the complete settings object while idle. |
 | `POST` | `/api/cleanup` | Start manual cleanup with the exact saved settings object as confirmation. |

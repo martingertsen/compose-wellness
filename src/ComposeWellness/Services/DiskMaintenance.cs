@@ -3,12 +3,14 @@ using Microsoft.Extensions.Options;
 
 namespace ComposeWellness.Services;
 
-public sealed record DiskStatus(string Path, long? FreeBytes, int? UsedPercent, string Level, bool CleanupEnabled, bool CleanupAvailable);
+public sealed record DiskStatus(string Path, long? FreeBytes, int? UsedPercent, string Level, bool CleanupEnabled, bool CleanupAvailable, bool ShowHostDisk);
 
 public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IProcessRunner runner)
 {
     private volatile DashboardSettings _settings = DashboardSettings.Load(options.Value).Apply(options.Value);
     public DashboardSettings Settings => _settings;
+    private volatile CleanupReport? _lastAutomatic = CleanupReport.Load(options.Value);
+    public CleanupReport? LastAutomatic => _lastAutomatic;
     public bool TargetsAllowed => options.Value.PruneImages || options.Value.PruneBuildCache;
     public bool Available => TargetsAllowed && (_settings.PruneImages || _settings.PruneBuildCache);
     private bool Enabled => Available && _settings.AutoCleanup;
@@ -40,7 +42,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
         }
     }
 
-    private DiskStatus Unknown() => new(_settings.DiskPath, null, null, "unknown", Enabled, Available);
+    private DiskStatus Unknown() => new(_settings.DiskPath, null, null, "unknown", Enabled, Available, _settings.ShowHostDisk);
 
     internal DiskStatus Measure(long total, long free, long available)
     {
@@ -50,7 +52,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
         var percent = (int)Math.Ceiling(100m * used / (used + available));
         var level = percent >= _settings.DiskCriticalPercent ? "critical"
             : percent >= _settings.DiskWarningPercent ? "warning" : "normal";
-        return new(_settings.DiskPath, available, percent, level, Enabled, Available);
+        return new(_settings.DiskPath, available, percent, level, Enabled, Available, _settings.ShowHostDisk);
     }
 
     internal static void Check(DiskStatus disk, IUpdateLog log)
@@ -70,6 +72,7 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
     {
         if (!Available || (!manual && !Enabled)) return false;
         var success = true;
+        string? images = null, cache = null;
 
         foreach (var target in new[] { "image", "builder" })
         {
@@ -83,6 +86,8 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
             {
                 // Stream Docker's own reclaimed-space totals, including builder's Total line.
                 var result = await runner.RunAsync(request, log.Process, token);
+                if (target == "image") images = CleanupReport.Total(result.StandardOutput);
+                else cache = CleanupReport.Total(result.StandardOutput);
                 success &= result.ExitCode == 0;
                 if (result.ExitCode != 0)
                     log.App($"Warning: {target} cleanup exited with code {result.ExitCode}.");
@@ -92,6 +97,12 @@ public sealed class DiskMaintenance(IOptions<ComposeWellnessOptions> options, IP
                 success = false;
                 log.App($"Warning: {target} cleanup failed: {ex.Message}");
             }
+        }
+        if (!manual)
+        {
+            var report = new CleanupReport(DateTimeOffset.UtcNow, success, images, cache);
+            _lastAutomatic = report;
+            report.Save(options.Value, log);
         }
         return success;
     }

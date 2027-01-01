@@ -137,6 +137,59 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Disk_visibility_is_saved_without_disabling_measurement()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Requested-With", "ComposeWellness");
+        Assert.True((await client.GetFromJsonAsync<DiskStatus>("/api/disk"))!.ShowHostDisk);
+        var settings = _factory.Services.GetRequiredService<DiskMaintenance>().Settings;
+        (await client.PutAsJsonAsync("/api/preferences", settings with { ShowHostDisk = false })).EnsureSuccessStatusCode();
+        using var restart = _factory.WithWebHostBuilder(_ => { });
+        using var fresh = restart.CreateClient();
+        var status = await fresh.GetFromJsonAsync<DiskStatus>("/api/disk");
+        Assert.False(status!.ShowHostDisk);
+        Assert.NotNull(status.FreeBytes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task System_information_handles_missing_engine_and_reports_active_configuration(int exitCode)
+    {
+        var runner = new FakeProcessRunner().On("version --format", exitCode, "28.1.0\n")
+            .On("compose version --short", 0, "2.35.0\n");
+        using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<IProcessRunner>(runner)));
+        using var client = factory.CreateClient();
+        var info = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/system-info");
+        Assert.Equal(Environment.MachineName, info.GetProperty("hostname").GetString());
+        Assert.Equal(exitCode == 0 ? "28.1.0" : null, info.GetProperty("dockerEngine").GetString());
+        Assert.Equal("2.35.0", info.GetProperty("dockerCompose").GetString());
+        Assert.Equal(_root.Path, info.GetProperty("rootDirectory").GetString());
+        Assert.True(info.GetProperty("settings").GetProperty("showHostDisk").GetBoolean());
+        Assert.Equal(2, runner.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Last_automatic_cleanup_survives_restart_and_manual_runs()
+    {
+        var runner = new FakeProcessRunner()
+            .OnSequence("image prune", "Deleted Images:\nTotal reclaimed space: 123.5MB\n", "Total reclaimed space: 0B")
+            .OnSequence("builder prune", "Total:\t1.2GiB\n", "Total: 0B");
+        var options = Microsoft.Extensions.Options.Options.Create(new ComposeWellness.Configuration.ComposeWellnessOptions
+        {
+            AutoCleanup = true, DataDirectory = _root.Path
+        });
+        var disk = new DiskMaintenance(options, runner);
+        Assert.Null(disk.LastAutomatic);
+        Assert.True(await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None));
+        Assert.Equal("123.5MB", disk.LastAutomatic!.Images);
+        Assert.Equal("1.2GiB", disk.LastAutomatic.Cache);
+        Assert.True(await disk.CleanupAsync(new RecordingUpdateLog(), CancellationToken.None, manual: true));
+        Assert.Equal(disk.LastAutomatic, new DiskMaintenance(options, runner).LastAutomatic);
+    }
+
+    [Fact]
     public async Task Status_is_available_without_special_headers()
     {
         using var client = _factory.CreateClient();
@@ -436,9 +489,11 @@ public sealed class ApiTests : IDisposable
         var options = new ComposeWellness.Configuration.ComposeWellnessOptions { DataDirectory = _root.Path };
         var old = System.Text.Json.JsonSerializer.SerializeToNode(DashboardSettings.Load(options) with { CleanupAgeDays = 17 })!.AsObject();
         old.Remove("AllowSelfUpdate");
+        old.Remove("ShowHostDisk");
         File.WriteAllText(DashboardSettings.FilePath(options), old.ToJsonString());
         var loaded = DashboardSettings.Load(options);
         Assert.True(loaded.AllowSelfUpdate);
+        Assert.True(loaded.ShowHostDisk);
         Assert.Equal(17, loaded.CleanupAgeDays);
     }
 

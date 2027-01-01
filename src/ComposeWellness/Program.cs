@@ -37,6 +37,7 @@ builder.Services.AddOptions<ComposeWellnessOptions>()
     .ValidateOnStart();
 
 builder.Services.AddSingleton<DiskMaintenance>();
+builder.Services.AddSingleton<HostInformation>();
 
 builder.Services.AddSingleton<IRootDirectoryProvider, RootDirectoryProvider>();
 builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
@@ -92,6 +93,8 @@ var api = app.MapGroup("/api");
 // from triggering actions (CSRF).
 static bool HasRequestHeader(HttpRequest request) => request.Headers["X-Requested-With"] == "ComposeWellness";
 static IResult MissingHeader() => Results.Json(new { error = "Missing X-Requested-With: ComposeWellness header." }, statusCode: StatusCodes.Status403Forbidden);
+
+api.MapGet("/system-info", (HostInformation host, CancellationToken token) => host.ReadAsync(token));
 
 api.MapGet("/preferences", (DiskMaintenance disk) => new
 {
